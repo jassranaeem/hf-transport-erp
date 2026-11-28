@@ -37,6 +37,13 @@ import {
   Legend 
 } from "recharts";
 
+/** "now" for a date-time input (local clock) */
+const nowLocalInput = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+
 interface FuelIntelligenceProps {
   showFeedback: (type: "success" | "error", message: string) => void;
   /** open on this tab (the "Fuel Entry" sheet opens straight on the fuel entries) */
@@ -179,8 +186,10 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
     fuelStationId: "",
     fuelCardId: "",
     litres: "",
-    rate: "272",
-    paymentType: "Card",
+    amount: "",
+    when: nowLocalInput(),
+    rate: "",
+    paymentType: "Cash",
     odometer: "",
     invoiceNumber: "",
     receiptUrl: "",
@@ -191,11 +200,12 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
   const [txnAuto, setTxnAuto] = useState<any>(null);
   const [txnAutoBusy, setTxnAutoBusy] = useState(false);
   const [txnManual, setTxnManual] = useState({ driver: false, trip: false, odometer: false }); // typed by hand: left alone
-  const fetchAuto = (vehicleId: string, manual = txnManual) => {
+  const fetchAuto = (vehicleId: string, manual = txnManual, when = txnForm.when) => {
     if (!vehicleId) { setTxnAuto(null); return () => {}; }
     let live = true;
     setTxnAutoBusy(true);
-    enterpriseFetch(`/api/fuel/auto-fill?vehicleId=${vehicleId}`)
+    const at = when && !Number.isNaN(new Date(when).getTime()) ? `&at=${encodeURIComponent(new Date(when).toISOString())}` : "";
+    enterpriseFetch(`/api/fuel/auto-fill?vehicleId=${vehicleId}${at}`)
       .then((a) => {
         if (!live) return;
         setTxnAuto(a);
@@ -204,6 +214,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
           driverId: !manual.driver && a.driver?.id ? String(a.driver.id) : f.driverId,
           tripId: !manual.trip && a.trip?.id ? String(a.trip.id) : f.tripId,
           odometer: !manual.odometer && a.suggestedOdometer ? String(a.suggestedOdometer) : f.odometer,
+          rate: f.rate || (a.lastRate ? String(a.lastRate) : ""),
           geoCoordinates: a.gps?.lastFix ? `${a.gps.lastFix.lat}, ${a.gps.lastFix.lng}` : f.geoCoordinates,
         }));
       })
@@ -214,7 +225,18 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
   useEffect(() => {
     if (!showAddTxn) return;
     return fetchAuto(txnForm.vehicleId);
-  }, [showAddTxn, txnForm.vehicleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showAddTxn, txnForm.vehicleId, txnForm.when]); // eslint-disable-line react-hooks/exhaustive-deps
+  // litres, rate and the amount paid work out each other: whichever is typed, the rest follows
+  const num2 = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
+  const setLRA = (field: "litres" | "rate" | "amount", value: string) =>
+    setTxnForm((f) => {
+      const g = { ...f, [field]: value };
+      const l = num2(g.litres), r = num2(g.rate), a = num2(g.amount);
+      if (field === "amount") { if (r > 0 && a > 0) g.litres = String(Math.round((a / r) * 100) / 100); }
+      else if (l > 0 && r > 0) g.amount = String(Math.round(l * r));
+      else if (field === "rate" && a > 0 && r > 0) g.litres = String(Math.round((a / r) * 100) / 100);
+      return g;
+    });
   const dmyT = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString("en-GB")} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`; };
   const litresNow = Number(txnForm.litres) || 0;
   const kmplNow = txnAuto?.sinceLastFillKm && litresNow ? Math.round((txnAuto.sinceLastFillKm / litresNow) * 10) / 10 : null;
@@ -314,23 +336,31 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
   const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      if (!txnForm.litres || !txnForm.rate || !txnForm.odometer) {
-        showFeedback("error", "Please provide litres, rate per litre, and current odometer.");
+      if (!txnForm.vehicleId) {
+        showFeedback("error", "Choose the truck first · پہلے ٹرک منتخب کریں");
+        return;
+      }
+      if (!(num2(txnForm.litres) > 0 || num2(txnForm.amount) > 0) || !(num2(txnForm.rate) > 0)) {
+        showFeedback("error", "Write the litres (or the amount paid) and the rate · لٹر (یا رقم) اور ریٹ لکھیں");
         return;
       }
       await enterpriseFetch("/api/fuel/transactions", {
         method: "POST",
         body: JSON.stringify({
-          ...txnForm,
-          vehicleId: txnForm.vehicleId ? parseInt(txnForm.vehicleId) : null,
+          vehicleId: parseInt(txnForm.vehicleId),
           driverId: txnForm.driverId ? parseInt(txnForm.driverId) : null,
           tripId: txnForm.tripId ? parseInt(txnForm.tripId) : null,
-          vendorId: txnForm.vendorId ? parseInt(txnForm.vendorId) : null,
-          fuelStationId: txnForm.fuelStationId ? parseInt(txnForm.fuelStationId) : null,
-          fuelCardId: txnForm.fuelCardId ? parseInt(txnForm.fuelCardId) : null,
+          litres: txnForm.litres,
+          rate: txnForm.rate,
+          amount: txnForm.amount,
+          odometer: txnForm.odometer,
+          paymentType: txnForm.paymentType,
+          invoiceNumber: txnForm.invoiceNumber,
+          geoCoordinates: txnForm.geoCoordinates,
+          when: txnForm.when && !Number.isNaN(new Date(txnForm.when).getTime()) ? new Date(txnForm.when).toISOString() : undefined,
         })
       });
-      showFeedback("success", "Fuel Purchase Logged and General Ledger updated with balanced bookings.");
+      showFeedback("success", `Fuel entry saved · PKR ${Math.round(num2(txnForm.amount) || num2(txnForm.litres) * num2(txnForm.rate)).toLocaleString()} posted to the books · فیول انٹری محفوظ`);
       setShowAddTxn(false);
       fetchCoreData();
     } catch (err: any) {
@@ -579,7 +609,12 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
               <div className="flex justify-between items-center">
                 <h3 className="text-sm font-semibold text-white">Fuel Purchase Transaction Ledger</h3>
                 <button
-                  onClick={() => setShowAddTxn(true)}
+                  onClick={() => {
+                    setTxnManual({ driver: false, trip: false, odometer: false });
+                    setTxnAuto(null);
+                    setTxnForm((f) => ({ ...f, vehicleId: "", driverId: "", tripId: "", litres: "", amount: "", odometer: "", invoiceNumber: "", geoCoordinates: "", when: nowLocalInput() }));
+                    setShowAddTxn(true);
+                  }}
                   className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg text-xs transition"
                 >
                   <Plus className="w-4 h-4" />
@@ -1108,6 +1143,10 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                         <div>GPS since then: <b className="text-[#111827]">{txnAuto.gps?.km != null ? `${txnAuto.gps.km} km (${txnAuto.gps.fixes} GPS points)` : "no GPS points to measure"}</b></div>
                         <div>Odometer now: <b className="text-[#111827]">{txnAuto.suggestedOdometer ? `${txnAuto.suggestedOdometer.toLocaleString()} km (${txnAuto.basis.odometer.toLocaleString()} + ${txnAuto.sinceLastFillKm} km by GPS)` : txnAuto.basis ? `GPS has nothing since the last fill (${txnAuto.basis.odometer.toLocaleString()} km then) — read it off the dashboard` : "unknown — type it from the dashboard"}</b></div>
                         <div>Trip meter · km since last fill: <b className="text-[#111827]">{txnAuto.sinceLastFillKm != null ? `${txnAuto.sinceLastFillKm} km` : "—"}</b>{kmplNow ? <span className="text-[#15803D]"> · ≈ {kmplNow} km per litre</span> : null}</div>
+                        {txnAuto.tripFuel && txnAuto.tripFuel.fills > 0 && (
+                          <div>Fuel on this trip so far: <b className="text-[#111827]">{txnAuto.tripFuel.fills} fill{txnAuto.tripFuel.fills === 1 ? "" : "s"} · {txnAuto.tripFuel.litres} L · PKR {txnAuto.tripFuel.cost.toLocaleString()}</b></div>
+                        )}
+                        {txnAuto.avgKmpl && <div>This truck usually gives: <b className="text-[#111827]">{txnAuto.avgKmpl} km per litre</b></div>}
                         <div className="sm:col-span-2">Truck is at: <b className="text-[#111827]">{txnAuto.gps?.lastFix ? `${txnAuto.gps.lastFix.address || `${txnAuto.gps.lastFix.lat}, ${txnAuto.gps.lastFix.lng}`} (GPS ${dmyT(txnAuto.gps.lastFix.at)})` : "no GPS fix for this truck"}</b></div>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
@@ -1120,137 +1159,48 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
               )}
 
               <div className="space-y-1">
-                <div className="flex justify-between items-center">
-                  <label className="block text-slate-400">Associate Fuel Card</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateCardModal(true)}
-                    className="text-[10px] text-green-500 hover:underline flex items-center gap-0.5"
-                  >
-                    + Create Card
-                  </button>
-                </div>
-                {cards.length === 0 ? (
-                  <div className="text-[11px] text-yellow-500 bg-slate-900 border border-yellow-900/40 border-dashed p-2 rounded-lg flex justify-between items-center">
-                    <span>No cards found.</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateCardModal(true)}
-                      className="text-green-500 hover:underline font-semibold"
-                    >
-                      Create Card
-                    </button>
-                  </div>
-                ) : (
-                  <select
-                    value={txnForm.fuelCardId}
-                    onChange={(e) => setTxnForm({ ...txnForm, fuelCardId: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  >
-                    <option value="">-- Choose Card (Optional) --</option>
-                    {cards.map((c) => (
-                      <option key={c?.card?.id || c?.id} value={c?.card?.id || c?.id}>#{c?.card?.cardNumber || c?.cardNumber}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 col-span-2">
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center">
-                    <label className="block text-slate-400">Vendor Contract</label>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateVendorModal(true)}
-                      className="text-[10px] text-green-500 hover:underline flex items-center gap-0.5"
-                    >
-                      + Create Vendor
-                    </button>
-                  </div>
-                  {vendors.length === 0 ? (
-                    <div className="text-[11px] text-yellow-500 bg-slate-900 border border-yellow-900/40 border-dashed p-2 rounded-lg flex justify-between items-center">
-                      <span>No vendors.</span>
-                      <button
-                        type="button"
-                        onClick={() => setShowCreateVendorModal(true)}
-                        className="text-green-500 hover:underline font-semibold"
-                      >
-                        Create Vendor
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      value={txnForm.vendorId}
-                      onChange={(e) => setTxnForm({ ...txnForm, vendorId: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                    >
-                      <option value="">-- Choose Vendor (Optional) --</option>
-                      {vendors.map((v) => (
-                        <option key={v.id} value={v.id}>{v.vendorName}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center">
-                    <label className="block text-slate-400">Fuel Station Depot</label>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateStationModal(true)}
-                      className="text-[10px] text-green-500 hover:underline flex items-center gap-0.5"
-                    >
-                      + Create Station
-                    </button>
-                  </div>
-                  {stations.length === 0 ? (
-                    <div className="text-[11px] text-yellow-500 bg-slate-900 border border-yellow-900/40 border-dashed p-2 rounded-lg flex justify-between items-center">
-                      <span>No stations.</span>
-                      <button
-                        type="button"
-                        onClick={() => setShowCreateStationModal(true)}
-                        className="text-green-500 hover:underline font-semibold"
-                      >
-                        Create Station
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      value={txnForm.fuelStationId}
-                      onChange={(e) => setTxnForm({ ...txnForm, fuelStationId: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                    >
-                      <option value="">-- Choose Station (Optional) --</option>
-                      {stations.map((s) => (
-                        <option key={s.id} value={s.id}>{s.stationName}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-slate-400">Litres Refuelled</label>
+                <label className="block text-slate-400">Date &amp; time of the fill · تاریخ اور وقت</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  value={txnForm.litres}
-                  onChange={(e) => setTxnForm({ ...txnForm, litres: e.target.value })}
-                  placeholder="e.g. 150"
+                  type="datetime-local"
+                  value={txnForm.when}
+                  max={nowLocalInput()}
+                  onChange={(e) => setTxnForm({ ...txnForm, when: e.target.value })}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Rate / Litre (PKR)</label>
+                <label className="block text-slate-400">Litres Refuelled · لٹر</label>
                 <input
                   type="number"
+                  step="0.01"
+                  value={txnForm.litres}
+                  onChange={(e) => setLRA("litres", e.target.value)}
+                  placeholder="e.g. 150"
+                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-slate-400">Rate / Litre (PKR) · ریٹ{!txnForm.rate || (txnAuto?.lastRate && String(txnAuto.lastRate) === txnForm.rate) ? <span className="text-[#1D4ED8]"> · last rate paid</span> : null}</label>
+                <input
+                  type="number"
+                  step="0.01"
                   value={txnForm.rate}
-                  onChange={(e) => setTxnForm({ ...txnForm, rate: e.target.value })}
+                  onChange={(e) => setLRA("rate", e.target.value)}
                   placeholder="e.g. 272"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-slate-400">Amount paid (PKR) · کل رقم <span className="text-slate-500">— type litres, or this: the other follows</span></label>
+                <input
+                  type="number"
+                  value={txnForm.amount}
+                  onChange={(e) => setLRA("amount", e.target.value)}
+                  placeholder="e.g. 40800"
+                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 font-semibold focus:outline-none"
                 />
               </div>
 
@@ -1260,30 +1210,27 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                   type="number"
                   value={txnForm.odometer}
                   onChange={(e) => { setTxnManual((m) => ({ ...m, odometer: true })); setTxnForm({ ...txnForm, odometer: e.target.value }); }}
-                  placeholder="e.g. 14205"
+                  placeholder="filled from the GPS — or read it off the dashboard"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Payment Type</label>
+                <label className="block text-slate-400">Paid by · ادائیگی</label>
                 <select
                   value={txnForm.paymentType}
                   onChange={(e) => setTxnForm({ ...txnForm, paymentType: e.target.value })}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
                 >
-                  <option value="Card">Fuel Card</option>
-                  <option value="Cash">Cash on Hand</option>
-                  <option value="Bank">Bank Account</option>
-                  <option value="Credit">Credit Accounts Payable</option>
-                  <option value="Inventory">Fuel Tank Inventory</option>
+                  <option value="Cash">Cash · نقد</option>
+                  <option value="Bank">Bank / Online · بینک</option>
+                  <option value="Credit">On credit — pay later · ادھار</option>
                 </select>
               </div>
 
               <div className="space-y-1 col-span-2">
-                <label className="block text-slate-400">Vendor Bill / Invoice Number</label>
+                <label className="block text-slate-400">Pump slip / bill number (optional) · پرچی نمبر</label>
                 <input
                   type="text"
                   value={txnForm.invoiceNumber}
@@ -1305,7 +1252,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                   type="submit"
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg"
                 >
-                  Approve & Post Ledger
+                  Save &amp; post to the books · محفوظ کریں
                 </button>
               </div>
             </form>

@@ -382,6 +382,23 @@ router.get("/auto-fill", requireAuth, async (req: AuthRequest, res: Response) =>
     const [dev] = await rowsOf(sql`select last_address from tracker_devices where vehicle_id = ${vehicleId} and not is_deleted order by last_seen_at desc nulls last limit 1`);
 
     const sinceKm = gpsKm != null ? Math.round(gpsKm) : null;
+
+    // the last rate paid (pump prices move slowly: the next fill starts from it)
+    const [rateRow] = await rowsOf(sql`select rate from fuel_transactions where not is_deleted and rate > 0 order by (vehicle_id = ${vehicleId}) desc, transaction_date desc, id desc limit 1`);
+    // fuel on this trip so far
+    const [tf] = trip
+      ? await rowsOf(sql`select count(*)::int fills, coalesce(sum(litres), 0)::float litres, coalesce(sum(total), 0)::bigint cost from fuel_transactions where trip_id = ${Number(trip.id)} and not is_deleted`)
+      : [null as any];
+    // this truck's usual km per litre: its last fills that carry an odometer (km between the first and the last, litres of the later ones)
+    const recent = await rowsOf(sql`select odometer, litres::float litres from (select odometer, litres, transaction_date, id from fuel_transactions
+        where vehicle_id = ${vehicleId} and not is_deleted and odometer > 0 and transaction_date < ${at.toISOString()}::timestamp order by transaction_date desc, id desc limit 6) x order by transaction_date asc, id asc`);
+    let avgKmpl: number | null = null;
+    if (recent.length >= 2) {
+      const km = Number(recent[recent.length - 1].odometer) - Number(recent[0].odometer);
+      const lt = recent.slice(1).reduce((a, r) => a + Number(r.litres), 0);
+      if (km > 0 && lt > 0) avgKmpl = Math.round((km / lt) * 10) / 10;
+    }
+
     res.json({
       vehicle: { id: Number(veh.id), number: String(veh.vehicle_number) },
       trip: trip
@@ -407,6 +424,9 @@ router.get("/auto-fill", requireAuth, async (req: AuthRequest, res: Response) =>
       // only when the GPS really has points since that fill — otherwise the clerk reads it off the dashboard
       suggestedOdometer: basis && sinceKm != null ? basis.odometer + sinceKm : null,
       sinceLastFillKm: sinceKm,
+      lastRate: rateRow ? Number(rateRow.rate) : null,
+      tripFuel: tf ? { fills: Number(tf.fills), litres: Math.round(Number(tf.litres) * 10) / 10, cost: Number(tf.cost) } : null,
+      avgKmpl,
     });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
@@ -442,10 +462,23 @@ router.get("/transactions", requireAuth, async (req: AuthRequest, res: Response)
 
 router.post("/transactions", requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const data = req.body;
-    const totalCost = Math.floor(parseFloat(data.litres) * parseFloat(data.rate));
-    const gstAmount = Math.floor(totalCost * 0.15); // 15% GST standard
+    const { amount: amountIn, when, ...data } = req.body || {};
+    // litres, or the amount paid, with the rate: either one gives the other
+    const rate = parseFloat(data.rate);
+    const paid = parseFloat(amountIn);
+    let litres = parseFloat(data.litres);
+    if (!(litres > 0) && paid > 0 && rate > 0) litres = Math.round((paid / rate) * 100) / 100;
+    if (!(litres > 0) || !(rate > 0)) return res.status(400).json({ error: "Write the litres (or the amount paid) and the rate · لٹر (یا رقم) اور ریٹ لکھیں" });
+    data.litres = String(litres);
+    // the pump's price already includes its tax: nothing is added on top (a GST figure is kept only when one is given)
+    const totalCost = paid > 0 ? Math.round(paid) : Math.round(litres * rate);
+    const gstAmount = Math.max(0, Math.round(Number(data.gst) || 0));
     const grandTotal = totalCost + gstAmount;
+    // the odometer is a help, not a block: unknown is stored as 0 (every report treats 0 as "not entered")
+    data.odometer = Math.max(0, parseInt(data.odometer) || 0);
+    // a fill entered later keeps the day and time it really happened
+    if (when && !Number.isNaN(new Date(when).getTime())) data.transactionDate = new Date(when);
+    else delete data.transactionDate;
 
     const txnNumber = `TXN-FUEL-${Date.now()}`;
 
