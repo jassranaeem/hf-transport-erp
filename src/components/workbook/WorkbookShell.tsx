@@ -309,7 +309,7 @@ export default function WorkbookShell({
       case "VendorPortal":
         return <VendorPortal showFeedback={showFeedback} />;
       case "ExecutiveBI":
-        return <ExecutiveBI showFeedback={showFeedback} />;
+        return <ExecutiveBI showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "AIAssistant":
         return <AIAssistant showFeedback={showFeedback} />;
       case "AlertsCenter":

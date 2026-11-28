@@ -20,9 +20,22 @@ interface OperationalMetrics {
 
 interface ExecutiveBIProps {
   showFeedback: (type: "success" | "error", message: string) => void;
+  onNavigate?: (wb: string, sheet: string, focus?: any) => void;
 }
 
-export default function ExecutiveBI({ showFeedback }: ExecutiveBIProps) {
+/** What each Cash / Bank account of the books is, in plain words, and where to look at it. */
+function cashAccountInfo(code: string): { plain: string; urdu: string; go?: [string, string, string] } {
+  if (code === "1001") return { plain: "Cash on hand — what the Daily Cash Book says is in the drawer (opening cash + In − Out).", urdu: "ہاتھ میں نقد (ڈیلی کیش بک)", go: ["finance", "cash_book", "Open the Daily Cash Book"] };
+  if (code === "1009") return { plain: "Bank money not yet matched — payments / receipts made Online, by bank transfer or cheque that are not yet tied to one of your bank accounts or a bank-statement line. Match them in Banks.", urdu: "بینک کی رقم جو ابھی بینک اسٹیٹمنٹ سے ملائی نہیں گئی", go: ["accounting", "banks", "Open Banks"] };
+  if (code === "1095") return { plain: "Cash paid or received outside the Cash Book — entries written straight in a truck / party / personal ledger as “Cash” with no Daily Cash Book entry behind them. Enter them in the Cash Book so the drawer balance is right.", urdu: "کیش بک سے باہر کی نقد ادائیگی / وصولی", go: ["accounting", "books_check", "Open Books Check"] };
+  if (code === "1098" || code === "1099") return { plain: "A review account — bank lines that are not explained yet, or transfers between your own banks (should be zero).", urdu: "جانچ کا کھاتہ", go: ["accounting", "books_check", "Open Books Check"] };
+  if (code === "1002" || code.startsWith("12")) return { plain: "A bank account — its opening balance plus everything received and paid through it.", urdu: "بینک اکاؤنٹ", go: ["accounting", "banks", "Open Banks"] };
+  return { plain: "A cash / bank account of the books.", urdu: "کیش / بینک کھاتہ", go: ["accounting", "books", "Open Books"] };
+}
+
+export default function ExecutiveBI({ showFeedback, onNavigate }: ExecutiveBIProps) {
+  const [cashAccounts, setCashAccounts] = useState<{ code: string; name: string; category: string; balance: number }[]>([]);
+  const [showCash, setShowCash] = useState(false);
   const [fin, setFin] = useState<FinancialMetrics>({
     totalRevenue: 0,
     netProfit: 0,
@@ -61,6 +74,13 @@ export default function ExecutiveBI({ showFeedback }: ExecutiveBIProps) {
       const revenue = Number(s.totalRevenue || 0);
       const expenses = Number(s.totalExpenses || 0);
       const cash = Number(cashPos?.total ?? 0);
+      // which accounts the total is made of (the ones with something in them, the most negative first)
+      setCashAccounts(
+        (Array.isArray(cashPos?.accounts) ? cashPos.accounts : [])
+          .map((a: any) => ({ code: String(a.code), name: String(a.name), category: String(a.category), balance: Number(a.balance || 0) }))
+          .filter((a: any) => a.balance !== 0)
+          .sort((a: any, b: any) => a.balance - b.balance),
+      );
 
       setFin({
         totalRevenue: revenue,
@@ -179,8 +199,15 @@ export default function ExecutiveBI({ showFeedback }: ExecutiveBIProps) {
           <p className="text-[9px] text-slate-500">Expected net operational margins</p>
         </div>
 
-        {/* Metric Card */}
-        <div className="bg-slate-950/40 border border-slate-900 rounded-xl p-4 space-y-2">
+        {/* Metric Card — tap to see which accounts the total is made of */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setShowCash((v) => !v)}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setShowCash((v) => !v); }}
+          className={`bg-slate-950/40 border rounded-xl p-4 space-y-2 cursor-pointer hover:border-slate-600 ${showCash ? "border-blue-500/60" : "border-slate-900"}`}
+          title="Tap to see where this number comes from · یہ رقم کہاں سے آئی، دیکھنے کے لیے ٹیپ کریں"
+        >
           <div className="flex justify-between items-center">
             <span className="text-[10px] text-slate-500 font-bold uppercase">Cash Position</span>
             <div className={`flex items-center gap-0.5 text-[10px] font-bold ${fin.cashPosition < 0 ? "text-red-600" : "text-blue-400"}`}>
@@ -191,6 +218,7 @@ export default function ExecutiveBI({ showFeedback }: ExecutiveBIProps) {
             <p className={`text-xl tabular-nums font-semibold ${fin.cashPosition < 0 ? "text-red-600" : "text-white"}`}>PKR {fin.cashPosition.toLocaleString()}</p>
           </div>
           <p className="text-[9px] text-slate-500">Liquid bank and cash balances</p>
+          <p className="text-[10px] font-semibold text-blue-400">{showCash ? "▲ Hide" : "▼ Where does this come from? · کہاں سے آیا؟"}</p>
         </div>
 
         {/* Metric Card */}
@@ -207,6 +235,40 @@ export default function ExecutiveBI({ showFeedback }: ExecutiveBIProps) {
           <p className="text-[9px] text-slate-500">{ops.totalFleetCount - ops.idleVehicles} active trucks on routes</p>
         </div>
       </div>
+
+      {showCash && (
+        <div className="bg-slate-950/40 border border-blue-500/40 rounded-xl p-4 space-y-3 text-[12px]">
+          <h3 className="text-sm font-bold text-white">Where the Cash Position comes from · کیش پوزیشن کہاں سے آئی</h3>
+          <p className="text-slate-300 leading-relaxed" dir="auto">
+            It is the total of <b>every Cash and Bank account in the books</b> (opening balance + money in − money out) — not just the registered bank accounts.
+            {fin.cashPosition < 0 ? " A minus means the books show more paid out of cash / bank than came in. The usual reasons: (1) a bank's opening balance on the day the books start is not entered yet; (2) cash was paid out without enough cash In or opening cash in the Daily Cash Book; (3) bank money is waiting to be matched with the bank statement. Look at the accounts below — the red ones are the cause." : ""}
+            {" "}· یہ کتاب کے تمام کیش اور بینک کھاتوں کا مجموعہ ہے۔{fin.cashPosition < 0 ? " منفی کا مطلب ہے کتاب کے مطابق نکلی رقم آئی رقم سے زیادہ ہے؛ نیچے سرخ کھاتے وجہ ہیں۔" : ""}
+          </p>
+          <div className="divide-y divide-slate-800 rounded-lg border border-slate-800">
+            {cashAccounts.length === 0 && <div className="p-3 text-slate-400">Every cash and bank account is at zero. · سب کھاتے صفر</div>}
+            {cashAccounts.map((a) => {
+              const info = cashAccountInfo(a.code);
+              return (
+                <div key={a.code} className="p-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0 flex-1 basis-64">
+                    <div className="font-semibold text-white break-words"><span className="text-slate-500 mr-1.5">{a.code}</span>{a.name}</div>
+                    <div className="text-[11px] text-slate-400 leading-snug mt-0.5" dir="auto">{info.plain} · {info.urdu}</div>
+                    {onNavigate && info.go && (
+                      <button type="button" onClick={(e) => { e.stopPropagation(); onNavigate(info.go![0], info.go![1]); }} className="mt-1 text-[11px] font-semibold text-blue-400 hover:underline">{info.go[2]} →</button>
+                    )}
+                  </div>
+                  <div className={`shrink-0 tabular-nums text-sm font-bold ${a.balance < 0 ? "text-red-500" : "text-emerald-400"}`}>{a.balance < 0 ? "−" : ""}PKR {Math.abs(a.balance).toLocaleString()}</div>
+                </div>
+              );
+            })}
+            <div className="p-3 flex items-center justify-between bg-slate-900/60">
+              <span className="font-bold text-white">Total · کل</span>
+              <span className={`tabular-nums text-sm font-bold ${fin.cashPosition < 0 ? "text-red-500" : "text-white"}`}>{fin.cashPosition < 0 ? "−" : ""}PKR {Math.abs(fin.cashPosition).toLocaleString()}</span>
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500" dir="auto">Accounts with nothing in them are left out. To see every entry behind an account, open Accounting → Books. · جن کھاتوں میں کچھ نہیں وہ چھوڑ دیے گئے ہیں۔</p>
+        </div>
+      )}
 
       {/* Main dashboard body */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
