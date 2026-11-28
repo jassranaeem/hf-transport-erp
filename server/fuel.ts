@@ -328,6 +328,91 @@ router.delete("/cards/:id", requireAuth, async (req: AuthRequest, res: Response)
 // ---------------------------------------------------------
 // MODULE 4: FUEL TRANSACTIONS & FINANCE INTEGRATION
 // ---------------------------------------------------------
+/**
+ * What the fuel form can fill by itself once a truck is chosen — from the trips already made, the fuel already
+ * entered and the GPS trail:
+ *   trip      the trip it is on (a running one first), with its driver
+ *   odometer  there is no odometer reading on the GPS tracker, so it is worked out: the odometer of the last fuel
+ *             entry + the distance the GPS trail shows since that fill (the "trip meter", km since the last fill)
+ *   position  where the truck is now (last GPS fix)
+ * Everything is only a suggestion: the form keeps whatever the clerk types.
+ */
+router.get("/auto-fill", requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const vehicleId = parseInt(String(req.query.vehicleId || ""));
+    if (!vehicleId) return res.status(400).json({ error: "Choose the truck first · پہلے ٹرک منتخب کریں" });
+    const atQ = req.query.at ? new Date(String(req.query.at)) : new Date();
+    const at = Number.isNaN(atQ.getTime()) ? new Date() : atQ;
+    const rowsOf = async (q: any) => (((await db.execute(q)) as any).rows as any[]);
+
+    const [veh] = await rowsOf(sql`select id, vehicle_number, current_odometer from vehicles where id = ${vehicleId} and not is_deleted`);
+    if (!veh) return res.status(404).json({ error: "Truck not found" });
+
+    // the trip: a running one first (if it started within a month), else the latest that has started
+    const [trip] = await rowsOf(sql`select t.id, t.trip_number, t.status, t.driver_id, to_char(t.departure_time, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as dep_ts, r.origin, r.destination, d.driver_name
+      from trips t left join routes r on r.id = t.route_id left join drivers d on d.id = t.driver_id
+      where t.vehicle_id = ${vehicleId} and not t.is_deleted and t.departure_time <= (${at.toISOString()}::timestamp + interval '1 day')
+      order by (t.status not in ('Completed', 'Cancelled') and t.departure_time > (${at.toISOString()}::timestamp - interval '30 days')) desc, t.departure_time desc limit 1`);
+    let driver: { id: number; name: string; from: string } | null = trip?.driver_id ? { id: Number(trip.driver_id), name: String(trip.driver_name || ""), from: "trip" } : null;
+    if (!driver) {
+      const [d] = await rowsOf(sql`select id, driver_name from drivers where assigned_vehicle_id = ${vehicleId} and not is_deleted and status <> 'Terminated' order by id desc limit 1`);
+      if (d) driver = { id: Number(d.id), name: String(d.driver_name), from: "assigned to the truck" };
+    }
+
+    // the last fuel entry (and the last one that has an odometer on it)
+    const [lastFill] = await rowsOf(sql`select id, to_char(transaction_date, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ts, odometer, litres from fuel_transactions
+      where vehicle_id = ${vehicleId} and not is_deleted and transaction_date < ${at.toISOString()}::timestamp order by transaction_date desc, id desc limit 1`);
+    const [odoFill] = await rowsOf(sql`select id, to_char(transaction_date, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ts, odometer from fuel_transactions
+      where vehicle_id = ${vehicleId} and not is_deleted and odometer > 0 and transaction_date < ${at.toISOString()}::timestamp order by transaction_date desc, id desc limit 1`);
+    const basis = odoFill
+      ? { odometer: Number(odoFill.odometer), at: new Date(odoFill.ts), from: "the last fuel entry" }
+      : Number(veh.current_odometer) > 0
+        ? { odometer: Number(veh.current_odometer), at: null as Date | null, from: "the truck's saved odometer" }
+        : null;
+
+    // GPS: the distance since that fill, and where the truck is now
+    let gpsKm: number | null = null;
+    let fixes = 0;
+    if (basis?.at && basis.at < at) {
+      gpsKm = await gpsDistanceKm(vehicleId, basis.at, at).catch(() => null);
+      const [c] = await rowsOf(sql`select count(*)::int n from vehicle_positions where vehicle_id = ${vehicleId} and recorded_at >= ${basis.at.toISOString()}::timestamptz and recorded_at <= ${at.toISOString()}::timestamptz`);
+      fixes = Number(c?.n || 0);
+    }
+    const [fix] = await rowsOf(sql`select lat, lng, to_char(recorded_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ts from vehicle_positions where vehicle_id = ${vehicleId} and recorded_at <= ${at.toISOString()}::timestamptz order by recorded_at desc limit 1`);
+    const [dev] = await rowsOf(sql`select last_address from tracker_devices where vehicle_id = ${vehicleId} and not is_deleted order by last_seen_at desc nulls last limit 1`);
+
+    const sinceKm = gpsKm != null ? Math.round(gpsKm) : null;
+    res.json({
+      vehicle: { id: Number(veh.id), number: String(veh.vehicle_number) },
+      trip: trip
+        ? {
+            id: Number(trip.id),
+            tripNumber: String(trip.trip_number),
+            status: String(trip.status),
+            // still open AND started within the last month (an old trip nobody closed is not "running")
+            running: !["Completed", "Cancelled"].includes(String(trip.status)) && new Date(trip.dep_ts).getTime() > at.getTime() - 30 * 86400_000,
+            origin: trip.origin || null,
+            destination: trip.destination || null,
+            departure: trip.dep_ts,
+          }
+        : null,
+      driver,
+      lastFill: lastFill ? { id: Number(lastFill.id), date: lastFill.ts, odometer: Number(lastFill.odometer), litres: Number(lastFill.litres) } : null,
+      basis: basis ? { odometer: basis.odometer, at: basis.at ? basis.at.toISOString() : null, from: basis.from } : null,
+      gps: {
+        km: gpsKm,
+        fixes,
+        lastFix: fix ? { at: fix.ts, lat: Number(fix.lat), lng: Number(fix.lng), address: dev?.last_address || null } : null,
+      },
+      // only when the GPS really has points since that fill — otherwise the clerk reads it off the dashboard
+      suggestedOdometer: basis && sinceKm != null ? basis.odometer + sinceKm : null,
+      sinceLastFillKm: sinceKm,
+    });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get("/transactions", requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const list = await db

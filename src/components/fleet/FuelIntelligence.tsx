@@ -39,10 +39,12 @@ import {
 
 interface FuelIntelligenceProps {
   showFeedback: (type: "success" | "error", message: string) => void;
+  /** open on this tab (the "Fuel Entry" sheet opens straight on the fuel entries) */
+  initialTab?: "dashboard" | "transactions" | "tanks" | "mileage" | "theft" | "vendors";
 }
 
-export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps) {
-  const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "transactions" | "tanks" | "mileage" | "theft" | "vendors">("dashboard");
+export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntelligenceProps) {
+  const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "transactions" | "tanks" | "mileage" | "theft" | "vendors">(initialTab || "dashboard");
   const [loading, setLoading] = useState(false);
 
   // Lists & data states from backend
@@ -182,8 +184,40 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
     odometer: "",
     invoiceNumber: "",
     receiptUrl: "",
-    geoCoordinates: "31.5204, 74.3587"
+    geoCoordinates: ""
   });
+
+  // what the truck's trips, earlier fuel entries and GPS trail say (see GET /api/fuel/auto-fill)
+  const [txnAuto, setTxnAuto] = useState<any>(null);
+  const [txnAutoBusy, setTxnAutoBusy] = useState(false);
+  const [txnManual, setTxnManual] = useState({ driver: false, trip: false, odometer: false }); // typed by hand: left alone
+  const fetchAuto = (vehicleId: string, manual = txnManual) => {
+    if (!vehicleId) { setTxnAuto(null); return () => {}; }
+    let live = true;
+    setTxnAutoBusy(true);
+    enterpriseFetch(`/api/fuel/auto-fill?vehicleId=${vehicleId}`)
+      .then((a) => {
+        if (!live) return;
+        setTxnAuto(a);
+        setTxnForm((f) => ({
+          ...f,
+          driverId: !manual.driver && a.driver?.id ? String(a.driver.id) : f.driverId,
+          tripId: !manual.trip && a.trip?.id ? String(a.trip.id) : f.tripId,
+          odometer: !manual.odometer && a.suggestedOdometer ? String(a.suggestedOdometer) : f.odometer,
+          geoCoordinates: a.gps?.lastFix ? `${a.gps.lastFix.lat}, ${a.gps.lastFix.lng}` : f.geoCoordinates,
+        }));
+      })
+      .catch(() => live && setTxnAuto(null))
+      .finally(() => live && setTxnAutoBusy(false));
+    return () => { live = false; };
+  };
+  useEffect(() => {
+    if (!showAddTxn) return;
+    return fetchAuto(txnForm.vehicleId);
+  }, [showAddTxn, txnForm.vehicleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dmyT = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString("en-GB")} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`; };
+  const litresNow = Number(txnForm.litres) || 0;
+  const kmplNow = txnAuto?.sinceLastFillKm && litresNow ? Math.round((txnAuto.sinceLastFillKm / litresNow) * 10) / 10 : null;
 
   const [slipForm, setSlipForm] = useState({
     vehicleId: "",
@@ -265,9 +299,10 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
   const fetchOpsData = async () => {
     try {
-      const v = await enterpriseFetch("/api/operations/vehicles");
+      // the server gives 10 rows unless asked for more — the form must list EVERY truck and driver
+      const v = await enterpriseFetch("/api/operations/vehicles?limit=3000");
       setOpsVehicles(v?.data || (Array.isArray(v) ? v : []));
-      const d = await enterpriseFetch("/api/operations/drivers");
+      const d = await enterpriseFetch("/api/operations/drivers?limit=3000");
       setOpsDrivers(d?.data || (Array.isArray(d) ? d : []));
       const t = await enterpriseFetch("/api/operations/trips");
       setOpsTrips(t?.data || (Array.isArray(t) ? t : []));
@@ -1009,12 +1044,16 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                 <label className="block text-slate-400">Select Vehicle Asset</label>
                 <select
                   value={txnForm.vehicleId}
-                  onChange={(e) => setTxnForm({ ...txnForm, vehicleId: e.target.value })}
+                  onChange={(e) => {
+                    // another truck: forget the last truck's driver / trip / odometer, they are filled again for this one
+                    setTxnManual({ driver: false, trip: false, odometer: false });
+                    setTxnForm({ ...txnForm, vehicleId: e.target.value, driverId: "", tripId: "", odometer: "", geoCoordinates: "" });
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
                 >
                   <option value="">-- Choose Asset --</option>
-                  {opsVehicles.map((v) => (
+                  {[...opsVehicles].sort((a, b) => String(a.vehicleNumber).localeCompare(String(b.vehicleNumber))).map((v) => (
                     <option key={v.id} value={v.id}>{v.vehicleNumber}</option>
                   ))}
                 </select>
@@ -1024,7 +1063,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                 <label className="block text-slate-400">Select Active Driver</label>
                 <select
                   value={txnForm.driverId}
-                  onChange={(e) => setTxnForm({ ...txnForm, driverId: e.target.value })}
+                  onChange={(e) => { setTxnManual((m) => ({ ...m, driver: true })); setTxnForm({ ...txnForm, driverId: e.target.value }); }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
                 >
@@ -1042,15 +1081,43 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                 <label className="block text-slate-400">Associate Active Trip</label>
                 <select
                   value={txnForm.tripId}
-                  onChange={(e) => setTxnForm({ ...txnForm, tripId: e.target.value })}
+                  onChange={(e) => { setTxnManual((m) => ({ ...m, trip: true })); setTxnForm({ ...txnForm, tripId: e.target.value }); }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                 >
                   <option value="">-- Choose Trip (Optional) --</option>
-                  {opsTrips.map((t) => (
-                    <option key={t.id} value={t.id}>{t.tripNumber}</option>
-                  ))}
+                  {[...opsTrips]
+                    .sort((a, b) => Number(String(b.vehicleId) === txnForm.vehicleId) - Number(String(a.vehicleId) === txnForm.vehicleId))
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>{t.tripNumber}{String(t.vehicleId) === txnForm.vehicleId ? " · this truck" : ""}</option>
+                    ))}
                 </select>
               </div>
+
+              {txnForm.vehicleId && (
+                <div className="md:col-span-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1D4ED8]">Filled from the trips and the GPS · ٹرپ اور جی پی ایس سے خود بھرا</span>
+                    {txnAutoBusy && <span className="text-[#6B7280]">checking…</span>}
+                  </div>
+                  {txnAuto && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[#374151]">
+                        <div>Trip: <b className="text-[#111827]">{txnAuto.trip ? `${txnAuto.trip.tripNumber}${txnAuto.trip.origin ? ` · ${txnAuto.trip.origin} → ${txnAuto.trip.destination || "?"}` : ""} (${txnAuto.trip.running ? txnAuto.trip.status : "no running trip — latest " + txnAuto.trip.status})` : "no trip found for this truck"}</b></div>
+                        <div>Driver: <b className="text-[#111827]">{txnAuto.driver ? `${txnAuto.driver.name} (${txnAuto.driver.from})` : "not found — choose one"}</b></div>
+                        <div>Last fill: <b className="text-[#111827]">{txnAuto.lastFill ? `${dmyT(txnAuto.lastFill.date)} · ${txnAuto.lastFill.odometer ? txnAuto.lastFill.odometer.toLocaleString() + " km" : "odometer not entered"} · ${txnAuto.lastFill.litres} L` : "none entered yet"}</b></div>
+                        <div>GPS since then: <b className="text-[#111827]">{txnAuto.gps?.km != null ? `${txnAuto.gps.km} km (${txnAuto.gps.fixes} GPS points)` : "no GPS points to measure"}</b></div>
+                        <div>Odometer now: <b className="text-[#111827]">{txnAuto.suggestedOdometer ? `${txnAuto.suggestedOdometer.toLocaleString()} km (${txnAuto.basis.odometer.toLocaleString()} + ${txnAuto.sinceLastFillKm} km by GPS)` : txnAuto.basis ? `GPS has nothing since the last fill (${txnAuto.basis.odometer.toLocaleString()} km then) — read it off the dashboard` : "unknown — type it from the dashboard"}</b></div>
+                        <div>Trip meter · km since last fill: <b className="text-[#111827]">{txnAuto.sinceLastFillKm != null ? `${txnAuto.sinceLastFillKm} km` : "—"}</b>{kmplNow ? <span className="text-[#15803D]"> · ≈ {kmplNow} km per litre</span> : null}</div>
+                        <div className="sm:col-span-2">Truck is at: <b className="text-[#111827]">{txnAuto.gps?.lastFix ? `${txnAuto.gps.lastFix.address || `${txnAuto.gps.lastFix.lat}, ${txnAuto.gps.lastFix.lng}`} (GPS ${dmyT(txnAuto.gps.lastFix.at)})` : "no GPS fix for this truck"}</b></div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button type="button" onClick={() => { const fresh = { driver: false, trip: false, odometer: false }; setTxnManual(fresh); fetchAuto(txnForm.vehicleId, fresh); }} className="text-[11px] font-semibold text-[#1D4ED8] hover:underline">Use these again · دوبارہ خود بھریں</button>
+                        <span className="text-[11px] text-[#6B7280]">Anything you type yourself is kept. · جو آپ خود لکھیں وہ نہیں بدلتا</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-1">
                 <div className="flex justify-between items-center">
@@ -1188,11 +1255,11 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Odometer Reading (KM)</label>
+                <label className="block text-slate-400">Odometer Reading (KM){!txnManual.odometer && txnAuto?.suggestedOdometer && String(txnAuto.suggestedOdometer) === txnForm.odometer ? <span className="text-blue-400"> · from GPS — change it if the dashboard differs</span> : null}</label>
                 <input
                   type="number"
                   value={txnForm.odometer}
-                  onChange={(e) => setTxnForm({ ...txnForm, odometer: e.target.value })}
+                  onChange={(e) => { setTxnManual((m) => ({ ...m, odometer: true })); setTxnForm({ ...txnForm, odometer: e.target.value }); }}
                   placeholder="e.g. 14205"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
@@ -1289,7 +1356,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   required
                 >
                   <option value="">-- Choose Asset --</option>
-                  {opsVehicles.map((v) => (
+                  {[...opsVehicles].sort((a, b) => String(a.vehicleNumber).localeCompare(String(b.vehicleNumber))).map((v) => (
                     <option key={v.id} value={v.id}>{v.vehicleNumber}</option>
                   ))}
                 </select>
@@ -1487,7 +1554,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none text-slate-200"
                 >
                   <option value="">-- Choose Vehicle --</option>
-                  {opsVehicles.map((v) => (
+                  {[...opsVehicles].sort((a, b) => String(a.vehicleNumber).localeCompare(String(b.vehicleNumber))).map((v) => (
                     <option key={v.id} value={v.id}>{v.vehicleNumber}</option>
                   ))}
                 </select>

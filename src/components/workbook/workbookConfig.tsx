@@ -191,11 +191,13 @@ export const WORKBOOKS: WorkbookDef[] = [
     // transactions, then budgets and the two analysis/audit views last.
     sheets: [
       c("overview", "Overview", "FuelIntelligence", "fuel"),
+      // the entry form: pick the truck and its trip, driver, odometer (from the GPS) and position fill themselves
+      c("fuel_entry", "Fuel Entry · فیول انٹری", "FuelEntry", "fuel"),
       e("fuel_stations", "Stations", "fuel_stations", "fuel"),
       e("fuel_vendors", "Vendors", "fuel_vendors", "fuel"),
       e("fuel_cards", "Cards", "fuel_cards", "fuel"),
       e("fuel_tanks", "Tanks", "fuel_tanks", "fuel"),
-      e("fuel_transactions", "Transactions", "fuel_transactions", "fuel"),
+      e("fuel_transactions", "Transactions (sheet)", "fuel_transactions", "fuel"),
       e("fuel_issue_slips", "Issue Slips", "fuel_issue_slips", "fuel"),
       e("fuel_budgets", "Budgets", "fuel_budgets", "fuel"),
       c("trip_fuel", "Trip Fuel History", "TripFuelHistory", "fuel"),

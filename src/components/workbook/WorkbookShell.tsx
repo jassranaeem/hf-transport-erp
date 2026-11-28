@@ -302,6 +302,8 @@ export default function WorkbookShell({
         return <HRMSDashboard dbUser={dbUser} showFeedback={showFeedback} />;
       case "FuelIntelligence":
         return <FuelIntelligence showFeedback={showFeedback} />;
+      case "FuelEntry":
+        return <FuelIntelligence showFeedback={showFeedback} initialTab="transactions" />;
       case "FleetMaintenance":
         return <FleetMaintenance showFeedback={showFeedback} />;
       case "CustomerPortal":
