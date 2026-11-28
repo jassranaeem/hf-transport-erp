@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   enterpriseFetch,
   registerTokenGetter,
@@ -215,7 +215,10 @@ export default function App() {
     if (isSuperAdmin) fetchAuditLogs();
   }, [isSuperAdmin, auditOffset, auditSearch, auditActionFilter]);
 
-  const showFeedback = (type: "success" | "error", message: string) => {
+  // ONE function for the life of the app. It used to be a new function on every redraw, and ~40 screens load their
+  // data in an effect that depends on it: any failed request showed its message, redrew the app, got a new
+  // showFeedback, and so started the same request again — for ever ("Loading…" then nothing, hundreds of calls).
+  const showFeedback = useCallback((type: "success" | "error", message: string) => {
     if (message && (message.includes("AbortError") || message.toLowerCase().includes("aborted") || message.includes("Abort"))) {
       console.warn("Ignoring aborted request error:", message);
       return;
@@ -224,7 +227,7 @@ export default function App() {
     setTimeout(() => {
       setFeedback((prev) => (prev?.message === message ? null : prev));
     }, 5000);
-  };
+  }, []);
 
   const fetchHealth = async () => {
     setHealthLoading(true);

@@ -11,7 +11,28 @@ type Feedback = (type: "success" | "error", message: string) => void;
 const PKR = (n: number | null | undefined) => (n == null ? "—" : (n < 0 ? "−" : "") + Math.abs(Math.round(n)).toLocaleString("en-US"));
 const dmy = (d: any) => (d ? new Date(d).toISOString().slice(0, 10).split("-").reverse().join(".") : "—");
 
-export default function Banks({ showFeedback }: { showFeedback: Feedback }) {
+const TOO_LONG = "This is taking too long — the server may be busy or waking up. Try again in a minute. · بہت دیر لگ رہی ہے، ایک منٹ بعد دوبارہ کوشش کریں";
+/** A request that gives up (with a clear message) instead of leaving the screen on "Loading…" for ever. */
+async function fetchWithin(path: string, ms = 60000) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  try {
+    return await enterpriseFetch(path, { signal: ac.signal });
+  } catch (e: any) {
+    if (e?.name === "AbortError") throw new Error(TOO_LONG);
+    throw e;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export default function Banks({ showFeedback, onNavigate }: { showFeedback: Feedback; onNavigate?: (wb: string, sheet: string, focus?: any) => void }) {
+  const [accErr, setAccErr] = useState<string | null>(null);
+  const [linesErr, setLinesErr] = useState<string | null>(null);
+  // showFeedback is a new function every time the page above redraws; if the loaders depended on it, ONE failed
+  // request would show its message, redraw the page, start the request again — and so on for ever
+  const feedback = useRef(showFeedback);
+  feedback.current = showFeedback;
   const [data, setData] = useState<any>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [status, setStatus] = useState("unexplained");
@@ -25,20 +46,31 @@ export default function Banks({ showFeedback }: { showFeedback: Feedback }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(() => {
-    enterpriseFetch("/api/bank/accounts")
+    setAccErr(null);
+    fetchWithin("/api/bank/accounts")
       .then((r) => {
-        setData(r);
-        setSel((cur) => cur ?? r.accounts[0]?.id ?? null);
+        const accounts = Array.isArray(r?.accounts) ? r.accounts : [];
+        setData({ ...r, accounts });
+        setSel((cur) => cur ?? accounts[0]?.id ?? null);
       })
-      .catch((e) => showFeedback("error", e.message));
-  }, [showFeedback]);
+      .catch((e) => {
+        setAccErr(e.message || "Could not load the bank accounts");
+        feedback.current("error", e.message);
+      });
+  }, []);
   useEffect(load, [load]);
 
   const loadLines = useCallback(() => {
     if (!sel) return;
     setLines(null);
-    enterpriseFetch(`/api/bank/lines?bank=${sel}&status=${status}`).then(setLines).catch((e) => showFeedback("error", e.message));
-  }, [sel, status, showFeedback]);
+    setLinesErr(null);
+    fetchWithin(`/api/bank/lines?bank=${sel}&status=${status}`)
+      .then((r) => setLines(Array.isArray(r) ? r : []))
+      .catch((e) => {
+        setLinesErr(e.message || "Could not load the statement lines");
+        feedback.current("error", e.message);
+      });
+  }, [sel, status]);
   useEffect(loadLines, [loadLines]);
 
   const refresh = () => {
@@ -142,8 +174,20 @@ export default function Banks({ showFeedback }: { showFeedback: Feedback }) {
         </p>
       </div>
 
-      {!data ? (
+      {accErr ? (
+        <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-4 text-sm text-[#991B1B] space-y-2" dir="auto">
+          <div className="font-semibold">The bank accounts could not be loaded · بینک اکاؤنٹس نہیں کھل سکے</div>
+          <div>{accErr}</div>
+          <button type="button" onClick={load} className="rounded-lg bg-[#24539B] px-3 py-1.5 text-xs font-semibold text-white">Try again · دوبارہ</button>
+        </div>
+      ) : !data ? (
         <div className="text-sm text-[#6B7280] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
+      ) : data.accounts.length === 0 ? (
+        <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 text-sm text-[#78350F] space-y-2" dir="auto">
+          <div className="font-semibold">No bank account is set up yet · ابھی کوئی بینک اکاؤنٹ درج نہیں</div>
+          <div>Add each bank account first (name, account number, opening balance as on the books start date) — then its statement can be uploaded and matched here. · پہلے ہر بینک اکاؤنٹ درج کریں، پھر اس کی اسٹیٹمنٹ یہاں اپلوڈ ہو گی۔</div>
+          {onNavigate && <button type="button" onClick={() => onNavigate("accounting", "bank_accounts")} className="rounded-lg bg-[#24539B] px-3 py-1.5 text-xs font-semibold text-white">Open Bank Accounts (setup) →</button>}
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
           {data.accounts.map((a: any) => {
@@ -202,7 +246,13 @@ export default function Banks({ showFeedback }: { showFeedback: Feedback }) {
             ))}
           </div>
 
-          {!lines ? (
+          {linesErr ? (
+            <div className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs text-[#991B1B] space-y-1.5" dir="auto">
+              <div className="font-semibold">The statement lines could not be loaded · لائنیں نہیں کھل سکیں</div>
+              <div>{linesErr}</div>
+              <button type="button" onClick={loadLines} className="rounded-md bg-[#24539B] px-2.5 py-1 font-semibold text-white">Try again · دوبارہ</button>
+            </div>
+          ) : !lines ? (
             <div className="text-xs text-[#6B7280] flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…</div>
           ) : lines.length === 0 ? (
             <div className="text-xs text-[#6B7280]">{status === "unexplained" ? (bank.lines ? "Every line is matched or explained ✓ · سب ٹھیک" : "No statement uploaded for this bank yet.") : "Nothing here."}</div>

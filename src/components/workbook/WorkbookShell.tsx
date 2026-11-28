@@ -337,7 +337,7 @@ export default function WorkbookShell({
       case "Books":
         return <Books showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "Banks":
-        return <Banks showFeedback={showFeedback} />;
+        return <Banks showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "Statements":
         return <Statements showFeedback={showFeedback} />;
       case "Tax":
