@@ -6,7 +6,7 @@
 import React, { useMemo, useState } from "react";
 import { Wrench, Loader2, Search, BookOpen, Download, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import { Btn, Card, Empty, KpiStrip, PageHeader, inputCls } from "../ui/kit.tsx";
-import { CAT_COLOR, RANGES, RangeKey, dmy, n0, useWorkshop } from "./workshopShared.tsx";
+import { CAT_COLOR, RANGES, RangeKey, VERDICT, dmy, n0, useWorkshop } from "./workshopShared.tsx";
 
 type Feedback = (type: "success" | "error", message: string) => void;
 const CATS = [["all", "All · سب"], ["Tyre", "Tyres · ٹائر"], ["PartsBill", "Parts · پرزے"], ["Garage", "Garage · گیراج"], ["MobilOil", "Mobil oil · موبل آئل"], ["Battery", "Batteries · بیٹری"]] as const;
@@ -25,15 +25,15 @@ export default function WorkshopExpenses({ showFeedback, onNavigate }: { showFee
       if (cat !== "all" && r.category !== cat) return false;
       if (onlyFlagged && !r.flags.some((f: any) => f.level === "amber")) return false;
       if (!t) return true;
-      return [r.truck, r.description, r.label].join(" ").toLowerCase().includes(t);
+      return [r.truck, r.description, r.label, r.workEn, r.vendor].join(" ").toLowerCase().includes(t);
     });
   }, [data, cat, q, onlyFlagged]);
   const total = rows.reduce((s, r) => s + r.paid, 0);
 
   const exportCsv = () => {
     const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = rows.map((r) => [dmy(r.date), r.truck, r.label, r.paid, r.method, r.description, r.flags.map((f: any) => f.text).join("; ")].map(esc).join(","));
-    const blob = new Blob(["﻿" + [["Date", "Truck", "Kind", "Amount", "Paid by", "Description", "Checks"].map(esc).join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const lines = rows.map((r) => [dmy(r.date), r.truck, r.workEn, r.vendor, r.paid, r.method, r.description, r.job ? VERDICT[r.job.verdict]?.en : "", r.flags.map((f: any) => f.text).join("; ")].map(esc).join(","));
+    const blob = new Blob(["﻿" + [["Date", "Truck", "Work", "Garage / shop", "Amount", "Paid by", "Description", "Cost check", "Checks"].map(esc).join(","), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `workshop-expenses-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -45,6 +45,14 @@ export default function WorkshopExpenses({ showFeedback, onNavigate }: { showFee
     <div className="space-y-2 text-[12.5px]">
       <div className="text-[#374151]" dir="auto">{r.description || "—"}</div>
       <div className="text-[#6B7280]" dir="auto">Paid {r.method ? `by ${r.method}` : ""} · written in the ledger of <b>{r.truck}</b> · {r.method ? `ادائیگی: ${r.method}، ` : ""}<b>{r.truck}</b> کے کھاتے میں لکھا گیا</div>
+      {r.job && (
+        <div className={`rounded-lg border p-2.5 space-y-1 ${r.job.verdict === "very_high" ? "border-[#FECACA] bg-[#FEF2F2]" : r.job.verdict === "high" || r.job.verdict === "undescribed" ? "border-[#FDE68A] bg-[#FFFBEB]" : "border-[#E5E7EB] bg-white"}`}>
+          <div className="font-semibold text-[#111827] flex flex-wrap items-center gap-2">What was done and is the cost right · کیا کام ہوا اور خرچہ ٹھیک ہے؟ <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${VERDICT[r.job.verdict].cls}`}>{VERDICT[r.job.verdict].en} · {VERDICT[r.job.verdict].ur}</span></div>
+          <div className="text-[#374151]" dir="auto">{r.job.en}</div>
+          <div className="text-[#374151]" dir="rtl">{r.job.ur}</div>
+        </div>
+      )}
+      {r.byWords && <div className="text-[12px] text-[#6B7280]" dir="auto">This was written under another kind in the ledger; it is counted here because the words say it is a repair. Change its kind to Garage in the ledger to be sure. · یہ کھاتے میں کسی اور قسم میں لکھی گئی تھی؛ الفاظ مرمت بتاتے ہیں اس لیے یہاں گنی گئی۔ پکا کرنے کے لیے کھاتے میں اس کی قسم Garage کر دیں۔</div>}
       {r.flags.length > 0 && (
         <ul className="space-y-1">
           {r.flags.map((f: any) => (
@@ -87,7 +95,7 @@ export default function WorkshopExpenses({ showFeedback, onNavigate }: { showFee
         </div>
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2 top-1/2 -translate-y-1/2" />
-          <input id="we-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Truck, garage, words… · ٹرک، گیراج، الفاظ… تلاش" className={`${inputCls} !pl-7 !py-1.5 !text-xs w-56`} />
+          <input id="we-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Truck, garage, work… · ٹرک، گیراج، کام… تلاش" className={`${inputCls} !pl-7 !py-1.5 !text-xs w-56`} />
         </div>
         {loading && <Loader2 className="w-4 h-4 animate-spin text-[#6B7280]" />}
       </div>
@@ -107,7 +115,7 @@ export default function WorkshopExpenses({ showFeedback, onNavigate }: { showFee
           <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-[12.5px]">
               <thead className="bg-[#F8FAFC] text-[#4B5563] text-[11.5px]">
-                <tr><th className="w-6" /><th className="text-left px-2 py-2">Date · تاریخ</th><th className="text-left px-2">Truck · ٹرک</th><th className="text-left px-2">Kind · قسم</th><th className="text-left px-2">What it was for · تفصیل</th><th className="text-right px-2">Amount · رقم</th><th className="text-left px-2">Paid by · ادائیگی</th><th className="text-left px-2">Check · جانچ</th></tr>
+                <tr><th className="w-6" /><th className="text-left px-2 py-2">Date · تاریخ</th><th className="text-left px-2">Truck · ٹرک</th><th className="text-left px-2">Work · کام</th><th className="text-left px-2">Garage / shop · گیراج / دکان</th><th className="text-right px-2">Amount · رقم</th><th className="text-left px-2">Paid by · ادائیگی</th><th className="text-left px-2">Cost check · لاگت کی جانچ</th></tr>
               </thead>
               <tbody>
                 {rows.map((r) => {
@@ -119,11 +127,11 @@ export default function WorkshopExpenses({ showFeedback, onNavigate }: { showFee
                         <td className="pl-2 text-[#9CA3AF]">{isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</td>
                         <td className="px-2 py-1.5 whitespace-nowrap tabular-nums">{dmy(r.date)}</td>
                         <td className="px-2 font-semibold whitespace-nowrap">{r.truck}</td>
-                        <td className="px-2 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: CAT_COLOR[r.category] }} />{r.label}</span></td>
-                        <td className="px-2 max-w-[420px] truncate text-[#4B5563]" dir="auto" title={r.description}>{r.description}</td>
+                        <td className="px-2"><span className="inline-flex items-start gap-1.5"><span className="w-2 h-2 rounded-full mt-1.5 shrink-0" style={{ background: CAT_COLOR[r.category] }} /><span>{r.workEn}<span className="block text-[11px] text-[#9CA3AF]" dir="rtl">{r.workUr}</span></span></span></td>
+                        <td className="px-2 max-w-[260px] truncate text-[#4B5563]" dir="auto" title={r.description}>{r.vendor || <span className="text-[#9CA3AF]">—</span>}</td>
                         <td className="px-2 text-right tabular-nums font-semibold">{n0(r.paid)}</td>
                         <td className="px-2">{r.method || "—"}</td>
-                        <td className="px-2">{warn ? <span className="rounded-full bg-[#FEF3C7] text-[#92400E] px-2 py-0.5 text-[10.5px] font-semibold">Check · دیکھیں</span> : <span className="text-[#166534]">✓</span>}</td>
+                        <td className="px-2 whitespace-nowrap">{r.job ? <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${VERDICT[r.job.verdict].cls}`}>{VERDICT[r.job.verdict].en} · {VERDICT[r.job.verdict].ur}</span> : null}{warn && !(r.job && ["high", "very_high", "undescribed"].includes(r.job.verdict)) ? <span className="ml-1 rounded-full bg-[#FEF3C7] text-[#92400E] px-2 py-0.5 text-[10.5px] font-semibold">Check · دیکھیں</span> : null}</td>
                       </tr>
                       {isOpen && <tr className={`border-t border-[#F1F4F9] ${warn ? "bg-[#FFFBEB]" : "bg-[#FBFCFE]"}`}><td /><td colSpan={7} className="px-2 py-3">{detail(r)}</td></tr>}
                     </React.Fragment>
@@ -138,8 +146,9 @@ export default function WorkshopExpenses({ showFeedback, onNavigate }: { showFee
               return (
                 <div key={r.id} onClick={() => setOpen(open === r.id ? null : r.id)} className={`p-3 ${warn ? "bg-[#FFFBEB]" : ""}`}>
                   <div className="flex items-baseline justify-between gap-2"><b className="text-[14px]">{r.truck}</b><span className="text-[12px] text-[#6B7280] tabular-nums">{dmy(r.date)}</span></div>
-                  <div className="flex items-center justify-between text-[13px] tabular-nums"><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: CAT_COLOR[r.category] }} />{r.label}</span><b>PKR {n0(r.paid)}</b></div>
-                  <div className="text-[12px] text-[#6B7280] line-clamp-2" dir="auto">{r.description}</div>
+                  <div className="flex items-center justify-between text-[13px] tabular-nums"><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: CAT_COLOR[r.category] }} />{r.workEn} · {r.workUr}</span><b>PKR {n0(r.paid)}</b></div>
+                  <div className="text-[12px] text-[#6B7280] line-clamp-2" dir="auto">{r.vendor || r.description}</div>
+                  {r.job && <span className={`inline-block mt-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${VERDICT[r.job.verdict].cls}`}>{VERDICT[r.job.verdict].en} · {VERDICT[r.job.verdict].ur}</span>}
                   {open === r.id && <div className="mt-2 border-t border-[#E5E7EB] pt-2">{detail(r)}</div>}
                 </div>
               );

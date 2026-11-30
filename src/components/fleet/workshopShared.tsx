@@ -55,3 +55,13 @@ export function useWorkshop<T = any>(path: string, range: string, showFeedback: 
   useEffect(load, [load]);
   return { data, err, loading, reload: load };
 }
+
+/** How a job's cost compares with earlier jobs of the same kind of work — in English and Urdu. */
+export const VERDICT: Record<string, { en: string; ur: string; cls: string }> = {
+  usual: { en: "Cost usual", ur: "خرچہ معمول کا", cls: "bg-[#DCFCE7] text-[#166534]" },
+  low: { en: "Less than usual", ur: "معمول سے کم", cls: "bg-[#E5E7EB] text-[#374151]" },
+  high: { en: "Cost high", ur: "خرچہ زیادہ", cls: "bg-[#FEF3C7] text-[#92400E]" },
+  very_high: { en: "Cost very high", ur: "خرچہ بہت زیادہ", cls: "bg-[#FEE2E2] text-[#991B1B]" },
+  undescribed: { en: "Say what work", ur: "کام لکھیں", cls: "bg-[#FEF3C7] text-[#92400E]" },
+  unknown: { en: "Cannot judge yet", ur: "ابھی جانچ نہیں", cls: "bg-[#F3F4F6] text-[#6B7280]" },
+};

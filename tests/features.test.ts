@@ -13,6 +13,7 @@ import { waNumber } from "../src/lib/share.ts";
 import { installmentSchedule } from "../server/partnerships.ts";
 import { bucketTotals, kindOf } from "../src/lib/khataKinds.ts";
 import { priceAt, rateAt, litresFromText, trustedLitres, FALLBACK_DIESEL, parseDieselPage } from "../server/fuel_price.ts";
+import { splitDescription, workOf } from "../server/workshop.ts";
 
 let failures = 0;
 function ok(name: string, cond: boolean, extra?: unknown) {
@@ -193,6 +194,21 @@ console.log("lease: the truck ledger and what is still to pay");
   ok("reads the one-line form too (no date)", r2?.rate === 346 && r2?.date === null);
   ok("never takes the petrol price", parseDieselPage("<p>Petrol (Super) PKR 313.0 PKR 312.0</p>") === null);
   ok("a nonsense number is refused", parseDieselPage("<p>High Speed Diesel is Rs. 3/Ltr</p>") === null && parseDieselPage("no prices here") === null);
+}
+
+// ---- workshop: what the work was and who did it, read from the ledger line
+{
+  console.log("workshop work type");
+  const d = "Dawood Online TLD 918 Gadi engine Marmat Kharcha Baghwan TO Shah Fahad Autos";
+  const sp = splitDescription(d);
+  ok("the garage is the name after TO", sp.vendor === "Shah Fahad Autos");
+  ok("the words before TO say the work", /engine Marmat/.test(sp.narrative) && !/Shah Fahad/.test(sp.narrative));
+  ok("engine marmat under Garage is engine work", workOf("Garage", sp.narrative) === "engine");
+  ok("a garage name with 'Tyre' in it does not make it tyre work", workOf("Other", splitDescription("Baghwan Gadi Marmat TO Umar Shah Tyre Commission Agent").narrative) === "general");
+  ok("the kind chosen in the ledger wins for tyres / battery / oil", workOf("Tyre", "gadi kharcha") === "tyres" && workOf("Battery", "x") === "battery" && workOf("MobilOil", "engine mobil") === "oil");
+  ok("gearbox, brakes, springs are told apart", workOf("Garage", "gearbox marmat") === "transmission" && workOf("Garage", "brake lining") === "brakes" && workOf("Garage", "patta spring") === "suspension");
+  ok("nothing said: general repair / parts", workOf("Garage", "gadi kharcha") === "general" && workOf("PartsBill", "bill hisab") === "parts");
+  ok("no TO: no garage", splitDescription("gadi marmat").vendor === null);
 }
 
 console.log(failures === 0 ? "\nALL PASSED" : `\n${failures} FAILURE(S)`);
