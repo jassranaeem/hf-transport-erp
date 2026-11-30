@@ -192,6 +192,8 @@ export const WORKBOOKS: WorkbookDef[] = [
     sheets: [
       // diesel written in the truck ledger shows up here by itself, with trip, driver, GPS distance and the red checks
       c("fuel_log", "Fuel Log · فیول لاگ", "FuelLog", "fuel"),
+      // the diesel price per litre with the date it started: used wherever a rate is needed and none was written
+      c("fuel_prices", "Diesel Price · ڈیزل ریٹ", "DieselPrice", "fuel"),
       c("overview", "Overview", "FuelIntelligence", "fuel"),
       // only for fuel that is in no ledger: pick the truck and its trip, driver, odometer (from the GPS) and position fill themselves
       c("fuel_entry", "Add Fuel by hand · ہاتھ سے", "FuelEntry", "fuel"),

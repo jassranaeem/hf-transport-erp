@@ -7,6 +7,7 @@ import { SocketServer } from "../src/sockets/socket.ts";
 import { createBalancedJournalEntry } from "./finance_engine.ts";
 import { Resource, Action } from "../src/lib/rbac.ts";
 import { gpsDistanceKm } from "./gps_distance.ts";
+import { loadPrices, priceAt, currentDieselRate } from "./fuel_price.ts";
 
 const router = Router();
 
@@ -383,8 +384,8 @@ router.get("/auto-fill", requireAuth, async (req: AuthRequest, res: Response) =>
 
     const sinceKm = gpsKm != null ? Math.round(gpsKm) : null;
 
-    // the last rate paid (pump prices move slowly: the next fill starts from it)
-    const [rateRow] = await rowsOf(sql`select rate from fuel_transactions where not is_deleted and rate > 0 order by (vehicle_id = ${vehicleId}) desc, transaction_date desc, id desc limit 1`);
+    // the diesel price of the day of this fill (the list of prices in the Fuel Log) — the form starts from it
+    const price = priceAt(await loadPrices(), at);
     // fuel on this trip so far
     const [tf] = trip
       ? await rowsOf(sql`select count(*)::int fills, coalesce(sum(litres), 0)::float litres, coalesce(sum(total), 0)::bigint cost from fuel_transactions where trip_id = ${Number(trip.id)} and not is_deleted`)
@@ -424,7 +425,8 @@ router.get("/auto-fill", requireAuth, async (req: AuthRequest, res: Response) =>
       // only when the GPS really has points since that fill — otherwise the clerk reads it off the dashboard
       suggestedOdometer: basis && sinceKm != null ? basis.odometer + sinceKm : null,
       sinceLastFillKm: sinceKm,
-      lastRate: rateRow ? Number(rateRow.rate) : null,
+      dieselRate: price ? price.rate : null,
+      dieselRateFrom: price ? price.date : null,
       tripFuel: tf ? { fills: Number(tf.fills), litres: Math.round(Number(tf.litres) * 10) / 10, cost: Number(tf.cost) } : null,
       avgKmpl,
     });
@@ -1233,6 +1235,7 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
     const TANK = Math.max(50, parseFloat(q.tank || "500"));
     const TOLERANCE = Math.max(0, parseFloat(q.tolerance || "12")) / 100;
     const RAISE = q.raise === "1" || q.raise === "true";
+    const priceNow = await currentDieselRate();
 
     const cond = [eq(schema.fuelTransactions.isDeleted, false)];
     if (from) cond.push(gte(schema.fuelTransactions.transactionDate, from));
@@ -1484,7 +1487,7 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
           overdrawLitres,
           overdrawPercent: overdrawPct,
           impliedKmPerLitre: a.litres > 0 ? +(a.distanceKm / a.litres).toFixed(2) : null,
-          estimatedLossValue: overdrawLitres > 0 ? Math.round(overdrawLitres * (avgRate || 286)) : 0,
+          estimatedLossValue: overdrawLitres > 0 ? Math.round(overdrawLitres * (avgRate || priceNow)) : 0,
           flaggedFills: a.flagged,
           criticalFills: a.critical,
           riskLevel:
@@ -1565,7 +1568,7 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
         driversReviewed: drivers.length,
         driversHighRisk: drivers.filter((d) => d.riskLevel === "High").length,
         estimatedFuelLossLitres: +totalOverdrawLitres.toFixed(1),
-        estimatedFuelLossValue: Math.round(totalOverdrawLitres * (avgRate || 286)),
+        estimatedFuelLossValue: Math.round(totalOverdrawLitres * (avgRate || priceNow)),
       },
       drivers,
       vehicles,

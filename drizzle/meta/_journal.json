@@ -330,6 +330,13 @@
       "when": 1792400000000,
       "tag": "0046_fuel_from_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1792500000000,
+      "tag": "0047_fuel_prices",
+      "breakpoints": true
     }
   ]
 }

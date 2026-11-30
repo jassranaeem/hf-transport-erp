@@ -12,6 +12,7 @@ import { depreciationSchedule } from "../server/business_misc.ts";
 import { waNumber } from "../src/lib/share.ts";
 import { installmentSchedule } from "../server/partnerships.ts";
 import { bucketTotals, kindOf } from "../src/lib/khataKinds.ts";
+import { priceAt, rateAt, litresFromText, trustedLitres, FALLBACK_DIESEL } from "../server/fuel_price.ts";
 
 let failures = 0;
 function ok(name: string, cond: boolean, extra?: unknown) {
@@ -162,6 +163,27 @@ console.log("lease: the truck ledger and what is still to pay");
   const t = bucketTotals(rows);
   ok("a qist received is not the truck's income", t.income === 300000 && t.qist === 150000 && t.profit === 200000, t);
   ok("Qist is its own kind", kindOf("Qist", 5, 0) === "qist");
+}
+
+// ---- fuel: the diesel price of the day, litres read from a description, and when to believe them
+{
+  console.log("fuel rate and litres");
+  const prices = [{ date: "2020-01-01", rate: 346 }, { date: "2026-12-16", rate: 330 }, { date: "2027-01-01", rate: 318 }];
+  ok("price on a day = the latest one that started on or before it", rateAt(prices, "2026-12-15") === 346 && rateAt(prices, "2026-12-16") === 330 && rateAt(prices, "2027-02-01") === 318);
+  ok("before the first price, the first price", rateAt([{ date: "2026-05-01", rate: 300 }], "2025-01-01") === 300);
+  ok("no prices at all: the fallback, never a petrol-era number", rateAt([], "2026-01-01") === FALLBACK_DIESEL && FALLBACK_DIESEL === 346);
+  ok("a timestamp works like a date", priceAt(prices, "2026-12-16T09:30:00Z")?.rate === 330 && priceAt(prices, new Date("2026-12-20T00:00:00Z").getTime())?.rate === 330);
+
+  ok("reads 1000 litres", litresFromText("Dawood Online TLH 569 Gadi Diesel 1000 litres") === 1000);
+  ok("reads 150 L and 150L", litresFromText("Diesel 150 L") === 150 && litresFromText("Diesel 150L Hub") === 150);
+  ok("reads 1,200 ltrs (comma)", litresFromText("1,200 ltrs diesel") === 1200);
+  ok("reads Urdu litres", litresFromText("ڈیزل 300 لیٹر") === 300);
+  ok("a plate or an amount is not litres", litresFromText("TLH 569 Gadi Diesel") === null && litresFromText("Diesel 54400") === null && litresFromText("Lahore 500") === null);
+  ok("too small / too big is not litres", litresFromText("5 L") === null && litresFromText("9000 L") === null);
+
+  ok("litres that fit the money are believed", trustedLitres(300, 81600, 346) === 300 && trustedLitres(1000, 346000, 346) === 1000);
+  ok("litres that do not fit the money are not (oil, part payment)", trustedLitres(40, 200000, 346) === null && trustedLitres(1000, 100000, 346) === null);
+  ok("nothing to believe without litres or money", trustedLitres(null, 5000, 346) === null && trustedLitres(100, 0, 346) === null);
 }
 
 console.log(failures === 0 ? "\nALL PASSED" : `\n${failures} FAILURE(S)`);

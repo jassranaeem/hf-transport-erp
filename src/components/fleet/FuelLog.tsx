@@ -146,6 +146,14 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
         ]}
       />
 
+      {data?.price && (
+        <div className="text-[12px] text-[#4B5563]" dir="auto">
+          Diesel price used where a row does not say its litres: <b>Rs {data.price.rate}</b> per litre{data.price.from && data.price.from > "2020-01-01" ? ` (from ${dmy(data.price.from)})` : ""}.{" "}
+          {onNavigate && <button type="button" onClick={() => onNavigate("fuel", "fuel_prices")} className="font-semibold text-[#24539B] hover:underline">Change it · بدلیں</button>}
+        </div>
+      )}
+      {data?.truncated && <div className="text-[12px] text-[#92400E]">Only the latest 3,000 fills are listed — choose fewer dates. · صرف تازہ ترین ۳۰۰۰ فل دکھائی گئی ہیں۔</div>}
+
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <div className="inline-flex rounded-lg border border-[#CBD5E1] p-0.5 bg-white">
           {RANGES.map((r) => (

@@ -199,7 +199,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
   // what the truck's trips, earlier fuel entries and GPS trail say (see GET /api/fuel/auto-fill)
   const [txnAuto, setTxnAuto] = useState<any>(null);
   const [txnAutoBusy, setTxnAutoBusy] = useState(false);
-  const [txnManual, setTxnManual] = useState({ driver: false, trip: false, odometer: false }); // typed by hand: left alone
+  const [txnManual, setTxnManual] = useState({ driver: false, trip: false, odometer: false, rate: false }); // typed by hand: left alone
   const fetchAuto = (vehicleId: string, manual = txnManual, when = txnForm.when) => {
     if (!vehicleId) { setTxnAuto(null); return () => {}; }
     let live = true;
@@ -214,7 +214,11 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
           driverId: !manual.driver && a.driver?.id ? String(a.driver.id) : f.driverId,
           tripId: !manual.trip && a.trip?.id ? String(a.trip.id) : f.tripId,
           odometer: !manual.odometer && a.suggestedOdometer ? String(a.suggestedOdometer) : f.odometer,
-          rate: f.rate || (a.lastRate ? String(a.lastRate) : ""),
+          // the diesel price of the day of the fill (Fuel → Diesel Price) — unless the clerk typed a rate; the amount he
+          // typed stays, the litres follow the new rate
+          rate: !manual.rate && a.dieselRate ? String(a.dieselRate) : f.rate,
+          litres: !manual.rate && a.dieselRate && num2(f.amount) > 0 ? String(Math.round((num2(f.amount) / a.dieselRate) * 100) / 100) : f.litres,
+          amount: !manual.rate && a.dieselRate && !(num2(f.amount) > 0) && num2(f.litres) > 0 ? String(Math.round(num2(f.litres) * a.dieselRate)) : f.amount,
           geoCoordinates: a.gps?.lastFix ? `${a.gps.lastFix.lat}, ${a.gps.lastFix.lng}` : f.geoCoordinates,
         }));
       })
@@ -228,7 +232,8 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
   }, [showAddTxn, txnForm.vehicleId, txnForm.when]); // eslint-disable-line react-hooks/exhaustive-deps
   // litres, rate and the amount paid work out each other: whichever is typed, the rest follows
   const num2 = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
-  const setLRA = (field: "litres" | "rate" | "amount", value: string) =>
+  const setLRA = (field: "litres" | "rate" | "amount", value: string) => {
+    if (field === "rate") setTxnManual((m) => ({ ...m, rate: true }));
     setTxnForm((f) => {
       const g = { ...f, [field]: value };
       const l = num2(g.litres), r = num2(g.rate), a = num2(g.amount);
@@ -237,6 +242,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
       else if (field === "rate" && a > 0 && r > 0) g.litres = String(Math.round((a / r) * 100) / 100);
       return g;
     });
+  };
   const dmyT = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString("en-GB")} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`; };
   const litresNow = Number(txnForm.litres) || 0;
   const kmplNow = txnAuto?.sinceLastFillKm && litresNow ? Math.round((txnAuto.sinceLastFillKm / litresNow) * 10) / 10 : null;
@@ -499,7 +505,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                   <div>
                     <span className="text-[12px] text-[#6B7280] font-medium block mb-1">Average Rate / Litre</span>
                     <p className="text-2xl tabular-nums font-semibold text-slate-200">
-                      PKR {Math.round(analytics?.summary?.avgRate || 272)}
+                      {analytics?.summary?.avgRate ? `PKR ${Math.round(analytics.summary.avgRate)}` : "—"}
                     </p>
                   </div>
                   <div className="bg-slate-800/50 p-3 rounded-lg border border-slate-750">
@@ -610,7 +616,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                 <h3 className="text-sm font-semibold text-white">Fuel Purchase Transaction Ledger</h3>
                 <button
                   onClick={() => {
-                    setTxnManual({ driver: false, trip: false, odometer: false });
+                    setTxnManual({ driver: false, trip: false, odometer: false, rate: false });
                     setTxnAuto(null);
                     setTxnForm((f) => ({ ...f, vehicleId: "", driverId: "", tripId: "", litres: "", amount: "", odometer: "", invoiceNumber: "", geoCoordinates: "", when: nowLocalInput() }));
                     setShowAddTxn(true);
@@ -1081,7 +1087,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                   value={txnForm.vehicleId}
                   onChange={(e) => {
                     // another truck: forget the last truck's driver / trip / odometer, they are filled again for this one
-                    setTxnManual({ driver: false, trip: false, odometer: false });
+                    setTxnManual({ driver: false, trip: false, odometer: false, rate: false });
                     setTxnForm({ ...txnForm, vehicleId: e.target.value, driverId: "", tripId: "", odometer: "", geoCoordinates: "" });
                   }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
@@ -1150,7 +1156,7 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
                         <div className="sm:col-span-2">Truck is at: <b className="text-[#111827]">{txnAuto.gps?.lastFix ? `${txnAuto.gps.lastFix.address || `${txnAuto.gps.lastFix.lat}, ${txnAuto.gps.lastFix.lng}`} (GPS ${dmyT(txnAuto.gps.lastFix.at)})` : "no GPS fix for this truck"}</b></div>
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
-                        <button type="button" onClick={() => { const fresh = { driver: false, trip: false, odometer: false }; setTxnManual(fresh); fetchAuto(txnForm.vehicleId, fresh); }} className="text-[11px] font-semibold text-[#1D4ED8] hover:underline">Use these again · دوبارہ خود بھریں</button>
+                        <button type="button" onClick={() => { const fresh = { driver: false, trip: false, odometer: false, rate: false }; setTxnManual(fresh); fetchAuto(txnForm.vehicleId, fresh); }} className="text-[11px] font-semibold text-[#1D4ED8] hover:underline">Use these again · دوبارہ خود بھریں</button>
                         <span className="text-[11px] text-[#6B7280]">Anything you type yourself is kept. · جو آپ خود لکھیں وہ نہیں بدلتا</span>
                       </div>
                     </>
@@ -1182,13 +1188,13 @@ export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntel
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Rate / Litre (PKR) · ریٹ{!txnForm.rate || (txnAuto?.lastRate && String(txnAuto.lastRate) === txnForm.rate) ? <span className="text-[#1D4ED8]"> · last rate paid</span> : null}</label>
+                <label className="block text-slate-400">Diesel rate / Litre (PKR) · ڈیزل ریٹ{txnAuto?.dieselRate && String(txnAuto.dieselRate) === txnForm.rate ? <span className="text-[#1D4ED8]"> · diesel price of that day (Fuel → Diesel Price)</span> : null}</label>
                 <input
                   type="number"
                   step="0.01"
                   value={txnForm.rate}
                   onChange={(e) => setLRA("rate", e.target.value)}
-                  placeholder="e.g. 272"
+                  placeholder="e.g. 346"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                 />
               </div>

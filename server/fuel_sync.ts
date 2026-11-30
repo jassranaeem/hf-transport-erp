@@ -7,32 +7,30 @@
  *
  *   truck       the ledger's truck
  *   trip        the one the row belongs to (typed through it, or dated inside its days), and so its driver
- *   litres      read from the description ("1000 litres", "150 L"); when it does not say, worked out from the amount
- *               at the nearest known rate and marked as an estimate
+ *   litres      read from the description ("1000 litres", "150 L") when that agrees with the money; otherwise worked
+ *               out from the amount at the diesel price of that day (fuel_prices) and marked as an estimate
  *   GPS         the distance between one fill and the next comes from the truck's GPS trail (see the audit)
  *
  * It writes ONLY the fuel entry — no journal entry (the ledger already posted the expense to the books) and no odometer.
- * Keeps itself in step: a changed row updates its entry, a deleted / no longer Diesel row retires it.
+ * Keeps itself in step: a changed row updates its entry, a deleted / no longer Diesel row retires it (and its alerts).
  * After a change it asks for the fuel audit to run (soon, once), which raises the red alerts for suspicious fills.
  */
 import { sql } from "drizzle-orm";
 import { db } from "../src/db/index.ts";
 import { tripSpansForTruck, spanOf, type TripSpan } from "./trip_close.ts";
 import { runIntegrityAudit } from "./fuel.ts";
+import { loadPrices, rateAt, litresFromText, trustedLitres } from "./fuel_price.ts";
+
+export { litresFromText } from "./fuel_price.ts";
 
 const rowsOf = async (q: any) => (((await db.execute(q)) as any).rows as any[]);
 const DAY = 86400_000;
 
-/** "1000 litres" / "150 L" / "200 ltr" / "۱۰۰ لیٹر" → litres, when it reads like one */
-export function litresFromText(text: string | null | undefined): number | null {
-  const t = String(text || "").replace(/,/g, "");
-  const m = t.match(/(\d+(?:\.\d+)?)\s*(?:litres?|liters?|ltrs?|ltr|lit|l)\b/i) || t.match(/(\d+(?:\.\d+)?)\s*لیٹر/);
-  const v = m ? parseFloat(m[1]) : NaN;
-  return Number.isFinite(v) && v >= 10 && v <= 3000 ? v : null;
-}
-
 let lastFull = 0;
 export const fuelSyncedAgoMs = () => Date.now() - lastFull;
+
+/** The audit only looks at the last stretch for the alerts (older findings stay in the Fuel Log): cheap enough to run often. */
+const auditFrom = () => new Date(Date.now() - 75 * DAY).toISOString().slice(0, 10);
 
 let auditTimer: ReturnType<typeof setTimeout> | null = null;
 /** Run the fuel audit (and raise its High / Critical findings as alerts) soon — once, however many rows changed. */
@@ -40,11 +38,14 @@ export function scheduleFuelAudit(delayMs = 20_000) {
   if (auditTimer) clearTimeout(auditTimer);
   auditTimer = setTimeout(() => {
     auditTimer = null;
-    runIntegrityAudit({ raise: "1" }).catch((e) => console.error("[fuel] audit failed", e?.message));
+    runIntegrityAudit({ raise: "1", from: auditFrom() }).catch((e) => console.error("[fuel] audit failed", e?.message));
   }, delayMs);
 }
+export { auditFrom };
 
 export interface FuelSyncResult { created: number; updated: number; removed: number; adopted: number; total: number }
+
+type NewFill = { num: string; vid: number; driverId: number | null; tripId: number | null; ts: string; litres: number; rate: number; paid: number; payment: string; entryId: number; estimated: boolean };
 
 export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Promise<FuelSyncResult> {
   const { ledgerId } = opts;
@@ -63,11 +64,12 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
   const have = new Map(mirrored.map((m) => [Number(m.ledger_entry_id), m]));
   out.total = diesel.length;
 
-  // a diesel row that is gone (deleted, no longer Diesel, amount cleared) retires its fuel entry
+  // a diesel row that is gone (deleted, no longer Diesel, amount cleared) retires its fuel entry — and any alert about it
   const live = new Set(diesel.map((d) => Number(d.id)));
   for (const m of mirrored) {
     if (!m.is_deleted && !live.has(Number(m.ledger_entry_id))) {
       await db.execute(sql`update fuel_transactions set is_deleted = true, deleted_at = now(), updated_at = now() where id = ${Number(m.id)}`);
+      await db.execute(sql`update fuel_alerts set resolved = true, resolved_at = now() where transaction_id = ${Number(m.id)} and not resolved`);
       out.removed++;
     }
   }
@@ -83,26 +85,13 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
   const assigned = new Map((await rowsOf(sql`select distinct on (assigned_vehicle_id) assigned_vehicle_id as vid, id from drivers
       where assigned_vehicle_id = any(${arr}::int[]) and not is_deleted and status <> 'Terminated' order by assigned_vehicle_id, id desc`)).map((r) => [Number(r.vid), Number(r.id)]));
   const tripDriver = new Map((await rowsOf(sql`select id, driver_id from trips where vehicle_id = any(${arr}::int[]) and not is_deleted`)).map((t) => [Number(t.id), t.driver_id ? Number(t.driver_id) : null]));
-
-  // rates actually paid (for the rows that do not say their litres): nearest in time
-  const known: Array<{ t: number; rate: number }> = (await rowsOf(sql`select (extract(epoch from transaction_date) * 1000)::float8 as t, rate::float as rate from fuel_transactions
-      where not is_deleted and not litres_estimated and rate > 0 order by transaction_date`)).map((r) => ({ t: Number(r.t), rate: Number(r.rate) }));
-  for (const d of withTruck) {
-    const lt = litresFromText(d.description);
-    if (lt) known.push({ t: new Date(d.ts).getTime(), rate: Number(d.paid) / lt });
-  }
-  known.sort((a, b) => a.t - b.t);
-  const nearestRate = (t: number) => {
-    if (!known.length) return 272;
-    let best = known[0];
-    for (const k of known) if (Math.abs(k.t - t) < Math.abs(best.t - t)) best = k;
-    return best.rate > 50 && best.rate < 2000 ? best.rate : 272;
-  };
+  const prices = await loadPrices(); // the diesel price of the day, for rows that do not say their litres
 
   // fuel entries made some other way (Trip Desk writes one with the litres) that are the same diesel: link, do not duplicate
   const pool = await rowsOf(sql`select id, vehicle_id, total, (extract(epoch from transaction_date) * 1000)::float8 as t from fuel_transactions
       where ledger_entry_id is null and not is_deleted and vehicle_id = any(${arr}::int[])`);
 
+  const fresh: NewFill[] = [];
   for (const d of withTruck) {
     const vid = Number(d.vehicle_id);
     const paid = Number(d.paid);
@@ -115,9 +104,10 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
     if (span && (d.derived_trip_id || (t - new Date(`${span.fromDay}T00:00:00Z`).getTime()) / DAY <= 21)) tripId = span.rootId;
     const driverId = (tripId ? tripDriver.get(tripId) : null) ?? assigned.get(vid) ?? null;
 
-    const parsed = litresFromText(d.description);
-    const estimated = !parsed;
-    const litres = parsed ?? Math.round((paid / nearestRate(t)) * 100) / 100;
+    const dayRate = rateAt(prices, t);
+    const said = trustedLitres(litresFromText(d.description), paid, dayRate);
+    const estimated = said == null;
+    const litres = said ?? Math.round((paid / dayRate) * 100) / 100;
     const rate = Math.round((paid / litres) * 100) / 100;
     const payment = /online|bank|cheque|transfer/i.test(String(d.method || "")) ? "Bank" : "Cash";
 
@@ -141,10 +131,19 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
       out.adopted++;
       continue;
     }
+    fresh.push({ num: `LF-${d.id}`, vid, driverId, tripId, ts: String(d.ts), litres, rate, paid, payment, entryId: Number(d.id), estimated });
+  }
+
+  // the first pick-up can be thousands of rows: insert them in batches (one round trip per batch, not per row)
+  for (let i = 0; i < fresh.length; i += 150) {
+    const chunk = fresh.slice(i, i + 150);
+    const values = sql.join(
+      chunk.map((r) => sql`(${r.num}, ${r.vid}, ${r.driverId}, ${r.tripId}, ${r.ts}::timestamp, ${String(r.litres)}, ${String(r.rate)}, ${r.paid}, 0, ${r.paid}, 0, ${r.payment}, ${r.entryId}, ${r.estimated})`),
+      sql`, `,
+    );
     const ins = await rowsOf(sql`insert into fuel_transactions (transaction_number, vehicle_id, driver_id, trip_id, transaction_date, litres, rate, subtotal, gst, total, odometer, payment_type, ledger_entry_id, litres_estimated)
-      values (${`LF-${d.id}`}, ${vid}, ${driverId}, ${tripId}, ${d.ts}::timestamp, ${String(litres)}, ${String(rate)}, ${paid}, 0, ${paid}, 0, ${payment}, ${Number(d.id)}, ${estimated})
-      on conflict (ledger_entry_id) where ledger_entry_id is not null do nothing returning id`);
-    if (ins.length) out.created++;
+      values ${values} on conflict (ledger_entry_id) where ledger_entry_id is not null do nothing returning id`);
+    out.created += ins.length;
   }
   return out;
 }

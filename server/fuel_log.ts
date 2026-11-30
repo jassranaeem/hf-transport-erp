@@ -13,7 +13,8 @@ import { sql } from "drizzle-orm";
 import { requireAuth, AuthRequest } from "../src/middleware/auth.ts";
 import { db } from "../src/db/index.ts";
 import { runIntegrityAudit } from "./fuel.ts";
-import { syncFuelFromLedgers, fuelSyncedAgoMs } from "./fuel_sync.ts";
+import { syncFuelFromLedgers, fuelSyncedAgoMs, scheduleFuelAudit, auditFrom } from "./fuel_sync.ts";
+import { loadPrices, priceAt, FALLBACK_DIESEL } from "./fuel_price.ts";
 
 const router = Router();
 const rowsOf = async (q: any) => (((await db.execute(q)) as any).rows as any[]);
@@ -74,8 +75,11 @@ router.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
       };
     });
 
+    const price = priceAt(await loadPrices(), Date.now());
     res.json({
       synced,
+      price: { rate: price?.rate ?? FALLBACK_DIESEL, from: price?.date ?? null },
+      truncated: list.length >= 3000,
       params: audit.params,
       summary: {
         fills: rows.length,
@@ -94,10 +98,50 @@ router.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
   }
 });
 
+// ---- the diesel price (Rs per litre) with the date it started --------------------------------------------
+router.get("/prices", requireAuth, async (_req: AuthRequest, res: Response) => {
+  try {
+    const prices = await loadPrices();
+    res.json({ prices: [...prices].reverse(), current: priceAt(prices, Date.now()) });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/prices", requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const date = day(req.body?.date);
+    const rate = Math.round(Number(String(req.body?.rate ?? "").replace(/[^\d.]/g, "")) * 100) / 100;
+    if (!date) return res.status(400).json({ error: "Choose the date this price starts · وہ تاریخ منتخب کریں جب سے یہ ریٹ ہے" });
+    if (!(rate >= 50 && rate <= 1500)) return res.status(400).json({ error: "Write the diesel price per litre in rupees (for example 346) · ڈیزل کا ریٹ فی لیٹر لکھیں" });
+    await db.execute(sql`insert into fuel_prices (effective_date, diesel_rate, notes, created_by) values (${date}::date, ${String(rate)}, ${String(req.body?.notes || "").slice(0, 200) || null}, ${req.user?.id ?? null})
+      on conflict (effective_date) do update set diesel_rate = excluded.diesel_rate, notes = excluded.notes`);
+    // fuel whose litres were worked out from the amount follows the new price
+    const synced = await syncFuelFromLedgers();
+    scheduleFuelAudit();
+    res.json({ ok: true, synced });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete("/prices/:id", requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const [n] = await rowsOf(sql`select count(*)::int c from fuel_prices`);
+    if (Number(n?.c) <= 1) return res.status(400).json({ error: "Keep at least one price — add the new one instead · کم از کم ایک ریٹ رہنا چاہیے" });
+    await db.execute(sql`delete from fuel_prices where id = ${parseInt(req.params.id)}`);
+    const synced = await syncFuelFromLedgers();
+    scheduleFuelAudit();
+    res.json({ ok: true, synced });
+  } catch (e: any) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.post("/sync", requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const synced = await syncFuelFromLedgers();
-    const audit = await runIntegrityAudit({ raise: "1" }, req.user?.id);
+    const audit = await runIntegrityAudit({ raise: "1", from: auditFrom() }, req.user?.id);
     res.json({ synced, alertsRaised: audit.params?.alertsRaised ?? 0, flagged: audit.summary?.flaggedTransactions ?? 0 });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
