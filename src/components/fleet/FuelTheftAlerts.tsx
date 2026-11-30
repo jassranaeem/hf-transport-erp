@@ -129,6 +129,13 @@ export default function FuelTheftAlerts({ showFeedback, onNavigate }: { showFeed
         <div>2. The truck's <b>GPS trail</b> between one fill and the next gives the km it really drove. Benchmark: <b>{data?.params?.expectedKmPerLitre ?? 3.5} km per litre</b> → litres the road needed = km ÷ {data?.params?.expectedKmPerLitre ?? 3.5}.</div>
         <div>3. Diesel drawn beyond that (and beyond the {data?.params?.tolerancePercent ?? 12}% margin) is <b>over-drawn</b>; its value is litres × the rate. Rapid refills, a tank-size fill, an odometer that goes backwards and fuel with no trip are separate signs.</div>
         <div>4. Signs that agree, GPS fixes behind the distance, and a truck or driver that repeats it make the case <b>stronger</b>; an amount whose litres were only worked out makes it <b>weaker</b>.</div>
+        <div dir="rtl" className="mt-2 pt-2 border-t border-[#C9D7EC] space-y-1.5 text-[13.5px] leading-relaxed">
+          <div className="font-semibold">اردو میں — ثبوت کیسے بنتا ہے</div>
+          <div>۱۔ ہر ڈیزل اندراج (ٹرک کھاتے، کیش بک یا ٹرپ ڈیسک سے) اس کے ٹرک، ڈرائیور اور ٹرپ سے ملایا جاتا ہے۔</div>
+          <div>۲۔ ایک فل سے اگلی فل تک ٹرک کی <b>جی پی ایس ٹریل</b> بتاتی ہے کہ ٹرک نے اصل میں کتنے کلومیٹر سفر کیا۔ معیار: <b>{data?.params?.expectedKmPerLitre ?? 3.5} کلومیٹر فی لیٹر</b> — یعنی سڑک کو درکار لیٹر = کلومیٹر ÷ {data?.params?.expectedKmPerLitre ?? 3.5}۔</div>
+          <div>۳۔ جو ڈیزل اس سے زیادہ (اور {data?.params?.tolerancePercent ?? 12}٪ گنجائش سے بھی زیادہ) ڈلوایا گیا وہ <b>زائد ڈیزل</b> ہے؛ اس کی مالیت = زائد لیٹر × ریٹ۔ چند گھنٹوں میں دوبارہ فل، ٹینک جتنی فل، پیچھے جاتا اوڈو میٹر اور بغیر ٹرپ کا ڈیزل الگ نشانیاں ہیں۔</div>
+          <div>۴۔ جتنی زیادہ نشانیاں ایک ساتھ ملیں، فاصلے کے پیچھے جتنے زیادہ جی پی ایس پوائنٹس ہوں، اور وہی ٹرک یا ڈرائیور بار بار ایسا کرے تو کیس <b>مضبوط</b> ہوتا ہے؛ اور جس رقم کے لیٹر صرف اندازے سے نکالے گئے ہوں اس سے کیس <b>کمزور</b> ہوتا ہے۔</div>
+        </div>
       </div>
 
       <Tabs

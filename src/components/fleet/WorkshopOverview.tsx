@@ -110,6 +110,11 @@ export default function WorkshopOverview({ showFeedback, onNavigate }: { showFee
             <div className="font-semibold">How this is worked out · حساب کیسے لگتا ہے</div>
             <div>Every truck-ledger expense of the kind <b>Tyre, Parts bill, Garage, Mobil oil or Battery</b> is a workshop expense; its truck is the ledger's truck. Nothing is typed here. If a repair was written under “Other”, change its kind in the ledger and it joins.</div>
             <div>Checks: the same amount twice within 3 days, mobil oil again within 14 days, a battery again within 60 days, an amount more than 4× what that kind usually costs.</div>
+            <div dir="rtl" className="mt-2 pt-2 border-t border-[#C9D7EC] space-y-1.5 text-[13.5px] leading-relaxed">
+              <div className="font-semibold">اردو میں — حساب کیسے لگتا ہے</div>
+              <div>ٹرک کھاتے کا ہر وہ خرچہ جس کی قسم <b>ٹائر، پرزے (Parts bill)، گیراج، موبل آئل یا بیٹری</b> ہو، ورکشاپ کا خرچہ شمار ہوتا ہے؛ اس کا ٹرک وہی ہے جو کھاتے کا ہے۔ یہاں کچھ لکھنا نہیں پڑتا۔ اگر کوئی مرمت “Other” میں لکھی گئی ہو تو کھاتے میں اس کی قسم بدل دیں، وہ یہاں آ جائے گی۔</div>
+              <div>جانچیں: ایک ہی ٹرک پر ایک ہی رقم ۳ دن میں دو بار؛ موبل آئل ۱۴ دن کے اندر دوبارہ؛ بیٹری ۶۰ دن کے اندر دوبارہ؛ یا کوئی رقم جو اس قسم کے عام خرچے سے ۴ گنا سے زیادہ ہو۔</div>
+            </div>
           </div>
         </>
       )}

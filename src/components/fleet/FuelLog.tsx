@@ -155,6 +155,13 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
           <p><b>Distance.</b> The truck's GPS trail between this fill and the next fill of the same truck.</p>
           <p><b>The check.</b> Litres the road needed = km ÷ {data?.params?.expectedKmPerLitre ?? 3.5} km per litre. If the diesel drawn is more than that (plus {data?.params?.tolerancePercent ?? 12}%), the fill is <b className="text-[#B91C1C]">red</b> or amber; also a fill of more than the tank holds, a refill within hours, an odometer that goes backwards. The proof for each case is in <b>Theft &amp; Security Alerts</b>.</p>
         </div>
+        <div dir="rtl" className="mt-2 pt-2 border-t border-[#C9D7EC] space-y-1.5 text-[13.5px] leading-relaxed">
+          <div className="font-semibold">اردو میں — حساب کیسے لگتا ہے</div>
+          <p><b>ڈیزل کا ریٹ۔</b> سسٹم خود ڈیزل (ہائی اسپیڈ ڈیزل، اوگرا کا مقرر کردہ) کا ریٹ انٹرنیٹ سے دیکھتا ہے اور شروع ہونے کی تاریخ کے ساتھ محفوظ رکھتا ہے{data?.price ? <> — اب <b>{data.price.rate} روپے</b> فی لیٹر</> : null}۔ یہ ریٹ کسی کو لکھنا نہیں پڑتا۔ جس اندراج میں لیٹر نہ لکھے ہوں، وہاں لیٹر = <b>رقم ÷ اس دن کا ریٹ</b> نکالا جاتا ہے اور ساتھ “≈” لگتا ہے۔ تفصیل میں لکھے لیٹر (مثلاً “1000 لیٹر”) تب ہی مانے جاتے ہیں جب وہ رقم سے مطابقت رکھتے ہوں۔</p>
+          <p><b>ٹرک، ٹرپ، ڈرائیور۔</b> ٹرک وہی جو کھاتے کا ہے؛ ٹرپ وہ جس کے دنوں میں یہ اندراج آتا ہے (یا جس کے ذریعے لکھا گیا)؛ ڈرائیور اس ٹرپ کا، ورنہ وہ جو ٹرک پر مقرر ہے۔</p>
+          <p><b>فاصلہ۔</b> اسی ٹرک کی اس فل سے اگلی فل تک کی جی پی ایس ٹریل سے ناپا جاتا ہے۔</p>
+          <p><b>جانچ۔</b> سڑک کو درکار لیٹر = کلومیٹر ÷ {data?.params?.expectedKmPerLitre ?? 3.5} (کلومیٹر فی لیٹر)۔ اگر ڈلوایا گیا ڈیزل اس سے زیادہ ہو (اور {data?.params?.tolerancePercent ?? 12}٪ گنجائش سے بھی اوپر)، تو وہ فل <b className="text-[#B91C1C]">سرخ</b> یا زرد ہو جاتی ہے۔ اسی طرح ٹینک سے بڑی فل، چند گھنٹوں میں دوبارہ فل، یا پیچھے جاتا اوڈو میٹر بھی نشانیاں ہیں۔ ہر کیس کا ثبوت “Theft &amp; Security Alerts” میں ہے۔</p>
+        </div>
       </details>
       {data?.truncated && <div className="text-[12px] text-[#92400E]">Only the latest 3,000 fills are listed — choose fewer dates. · صرف تازہ ترین ۳۰۰۰ فل دکھائی گئی ہیں۔</div>}
 

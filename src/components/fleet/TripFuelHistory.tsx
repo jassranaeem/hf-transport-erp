@@ -62,6 +62,13 @@ export default function TripFuelHistory({
         <p><b>Km</b> = the trip's distance; if the trip has none, the route's; if the route has none, what the truck's GPS measured while the trip ran. &nbsp; <b>km / L</b> = km ÷ litres. &nbsp; <b>Cost / km</b> = fuel cost ÷ km. &nbsp; <b>Avg rate</b> = fuel cost ÷ litres.</p>
         <p><b>Benchmark L</b> = the trip's benchmark, else the route's, else worked out as km ÷ 3.5 km per litre. <b>Variance</b> = litres − benchmark. A row turns <b>red</b> when it is 10%+ over benchmark.</p>
         <p className="text-[#173563]">Click any row to see its full working. · تفصیل کے لیے قطار پر کلک کریں۔</p>
+        <div dir="rtl" className="mt-2 pt-2 border-t border-[#C9D7EC] space-y-1.5 text-[13.5px] leading-relaxed">
+          <div className="font-bold">اردو میں — حساب کیسے لگتا ہے</div>
+          <p><b>ایک ٹرپ = ایک طرف کا سفر۔</b> لاہور → کراچی ایک ٹرپ ہے۔ واپسی کراچی → لاہور <b>الگ</b> ٹرپ ہے، اس کے اپنے کلومیٹر، آمدن اور ڈیزل ہیں۔ دونوں کو ملا کر ایک نہیں گنا جاتا۔</p>
+          <p><b>لیٹر اور ڈیزل کی لاگت</b> = اس ٹرک کے وہ تمام ڈیزل اندراج جو اس ٹرپ کے ہیں (ٹرک کھاتے، کیش بک یا ٹرپ ڈیسک میں لکھا ڈیزل خود آ جاتا ہے)۔ اگر کوئی اندراج کسی ٹرپ سے نہ جڑا ہو تو اس ٹرک نے ٹرپ کے دنوں میں جو ڈیزل لیا وہ گنا جاتا ہے۔ <b>فِل</b> = کتنے اندراج۔</p>
+          <p><b>کلومیٹر</b> = ٹرپ کا فاصلہ؛ نہ ہو تو روٹ کا؛ وہ بھی نہ ہو تو ٹرپ کے دوران ٹرک کی جی پی ایس سے ناپا ہوا فاصلہ۔ &nbsp; <b>کلومیٹر فی لیٹر</b> = کلومیٹر ÷ لیٹر۔ &nbsp; <b>لاگت فی کلومیٹر</b> = ڈیزل کی لاگت ÷ کلومیٹر۔ &nbsp; <b>اوسط ریٹ</b> = ڈیزل کی لاگت ÷ لیٹر۔</p>
+          <p><b>معیار (Benchmark) لیٹر</b> = ٹرپ کا معیار؛ نہ ہو تو روٹ کا؛ وہ بھی نہ ہو تو کلومیٹر ÷ ۳٫۵ سے نکالا جاتا ہے۔ <b>فرق (Variance)</b> = ڈلوائے گئے لیٹر − معیار۔ اگر ڈیزل معیار سے ۱۰٪ یا زیادہ ہو تو قطار <b>سرخ</b> ہو جاتی ہے۔</p>
+        </div>
       </div>
 
       {s && (
