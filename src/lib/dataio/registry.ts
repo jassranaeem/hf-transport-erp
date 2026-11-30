@@ -19,7 +19,6 @@ const STATUS_ACTIVE = ["Active", "Suspended", "Inactive"] as const;
 
 const V = { vehicleId: { entity: "vehicles" } };
 const VD = { vehicleId: { entity: "vehicles" }, driverId: { entity: "drivers" } };
-const EMP = { employeeId: { entity: "employees" } };
 
 /**
  * Auto-derived specs for every remaining business table. Column labels, types
@@ -50,25 +49,10 @@ const AUTO_ENTITIES: EntitySpec[] = [
   autoEntity("partner_agreements", "Partner Agreements", schema.partnerAgreements, { resource: "finance", refs: { partnerId: { entity: "partners" }, vehicleId: { entity: "vehicles" } } }),
   autoEntity("partner_settlements", "Partner Settlements", schema.partnerSettlements, { resource: "finance", refs: { partnerId: { entity: "partners" }, vehicleId: { entity: "vehicles" } } }),
 
-  // ---- HR & Payroll ----
-  autoEntity("departments", "Departments", schema.departments, { resource: "hrms", naturalKey: "name" }),
-  autoEntity("designations", "Designations", schema.designations, { resource: "hrms", naturalKey: "title" }),
-  autoEntity("teams", "Teams", schema.teams, { resource: "hrms", naturalKey: "name" }),
-  autoEntity("shifts", "Shifts", schema.shifts, { resource: "hrms", naturalKey: "name" }),
-  autoEntity("attendance", "Attendance", schema.attendance, { resource: "hrms", refs: EMP }),
-  autoEntity("leaves", "Leaves", schema.leaves, { resource: "hrms", refs: EMP }),
-  autoEntity("payrolls", "Payrolls", schema.payrolls, { resource: "payroll", refs: EMP }),
-  autoEntity("driver_performances", "Driver Performance", schema.driverPerformances, { resource: "hrms", refs: { driverId: { entity: "drivers" } } }),
-  autoEntity("staff_performances", "Staff Performance", schema.staffPerformances, { resource: "hrms", refs: EMP }),
-  autoEntity("recruitment_jobs", "Recruitment Jobs", schema.recruitmentJobs, { resource: "hrms" }),
-  autoEntity("recruitment_applicants", "Recruitment Applicants", schema.recruitmentApplicants, { resource: "hrms" }),
-  autoEntity("trainings", "Trainings", schema.trainings, { resource: "hrms" }),
-  autoEntity("employee_trainings", "Employee Trainings", schema.employeeTrainings, { resource: "hrms", refs: EMP }),
-  autoEntity("employee_documents", "Employee Documents", schema.employeeDocuments, { resource: "hrms", refs: EMP }),
 
   // ---- Workshop / Maintenance ----
   autoEntity("workshops", "Workshops", schema.workshops, { resource: "maintenance", naturalKey: "workshopName" }),
-  autoEntity("mechanics", "Mechanics", schema.mechanics, { resource: "maintenance", refs: EMP }),
+  autoEntity("mechanics", "Mechanics", schema.mechanics, { resource: "maintenance" }),
   autoEntity("vehicle_maintenance", "Vehicle Maintenance", schema.vehicleMaintenance, { resource: "maintenance", refs: { vehicleId: { entity: "vehicles" }, workshopId: { entity: "workshops" }, mechanicId: { entity: "mechanics" } } }),
   autoEntity("service_schedules", "Service Schedules", schema.serviceSchedules, { resource: "maintenance", refs: V }),
   autoEntity("tyre_management", "Tyres", schema.tyreManagement, { resource: "maintenance", refs: V }),
@@ -239,46 +223,6 @@ export const ENTITIES: EntitySpec[] = [
       { column: "Contract End", field: "contractEnd", type: "date" },
       { column: "Notes", field: "notes", type: "string" },
       { column: "Status", field: "status", type: "enum", enumValues: STATUS_ACTIVE, default: "Active" },
-    ],
-  },
-
-  {
-    key: "employees",
-    label: "Employees (HR)",
-    description: "HR employee records",
-    table: schema.employees,
-    softDelete: true,
-    resource: "hr",
-    fields: [
-      { column: "Employee Code", field: "employeeCode", type: "string", required: true, naturalKey: true, example: "EMP-2026-0001" },
-      { column: "Full Name", field: "fullName", type: "string", required: true },
-      { column: "Father Name", field: "fatherName", type: "string", required: true },
-      { column: "CNIC", field: "cnic", type: "string", required: true },
-      { column: "Passport", field: "passport", type: "string" },
-      { column: "Nationality", field: "nationality", type: "string", default: "Pakistani" },
-      { column: "Gender", field: "gender", type: "enum", required: true, enumValues: ["Male", "Female", "Other"] },
-      { column: "Date of Birth", field: "dob", type: "date", required: true },
-      { column: "Marital Status", field: "maritalStatus", type: "enum", enumValues: ["Single", "Married", "Divorced"], default: "Single" },
-      { column: "Blood Group", field: "bloodGroup", type: "string" },
-      { column: "Address", field: "address", type: "string", required: true },
-      { column: "City", field: "city", type: "string", required: true },
-      { column: "Province", field: "province", type: "string", required: true },
-      { column: "Country", field: "country", type: "string", default: "Pakistan" },
-      { column: "Phone", field: "phone", type: "string", required: true },
-      { column: "Email", field: "email", type: "string", required: true },
-      { column: "Emergency Contact", field: "emergencyContact", type: "string", required: true },
-      { column: "Qualification", field: "qualification", type: "string", required: true },
-      { column: "Experience", field: "experience", type: "string" },
-      { column: "Branch", field: "branchId", type: "string", ref: { entity: "branches" }, note: "Branch code" },
-      { column: "Joining Date", field: "joiningDate", type: "date" },
-      { column: "Employment Type", field: "employmentType", type: "enum", enumValues: ["Full-time", "Part-time", "Contract", "Daily Wage"], default: "Full-time" },
-      { column: "Status", field: "status", type: "enum", enumValues: ["Active", "Terminated", "Resigned", "Suspended"], default: "Active" },
-      { column: "Basic Salary", field: "basicSalary", type: "int", default: 0 },
-      { column: "Fuel Allowance", field: "fuelAllowance", type: "int", default: 0 },
-      { column: "Other Allowances", field: "otherAllowances", type: "int", default: 0 },
-      { column: "Bank Name", field: "bankName", type: "string" },
-      { column: "Bank Account", field: "bankAccount", type: "string" },
-      { column: "Tax Number", field: "taxNumber", type: "string" },
     ],
   },
 

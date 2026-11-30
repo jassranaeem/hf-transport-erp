@@ -66,7 +66,6 @@ import TruckLedgers from "./fleet/TruckLedgers.tsx";
 import Parties from "./fleet/Parties.tsx";
 import FleetSearch from "./fleet/FleetSearch.tsx";
 import FinanceDashboard from "./fleet/FinanceDashboard.tsx";
-import HRMSDashboard from "./fleet/HRMSDashboard.tsx";
 import FuelIntelligence from "./fleet/FuelIntelligence.tsx";
 import FleetMaintenance from "./fleet/FleetMaintenance.tsx";
 import CustomerPortal from "./fleet/CustomerPortal.tsx";
@@ -145,7 +144,7 @@ export default function EnterpriseDashboard({
   onNavigate,
 }: EnterpriseDashboardProps) {
   const [activeTabState, setActiveTabState] = useState<
-    "dashboard" | "health" | "files" | "notifications" | "chat" | "backups" | "settings" | "vehicles" | "drivers" | "routes" | "contractors" | "dispatch" | "live_tracking" | "data_portal" | "truck_ledgers" | "parties" | "fleet_search" | "finance" | "hrms" | "fuel_intel" | "predictive_maintenance" | "customer_portal" | "vendor_portal" | "executive_bi" | "ai_assistant"
+    "dashboard" | "health" | "files" | "notifications" | "chat" | "backups" | "settings" | "vehicles" | "drivers" | "routes" | "contractors" | "dispatch" | "live_tracking" | "data_portal" | "truck_ledgers" | "parties" | "fleet_search" | "finance" | "fuel_intel" | "predictive_maintenance" | "customer_portal" | "vendor_portal" | "executive_bi" | "ai_assistant"
   >("dashboard");
   // When embedded inside WorkbookShell the active tab is driven from outside.
   const activeTab = (embedded && activeTabOverride ? activeTabOverride : activeTabState) as typeof activeTabState;
@@ -1134,7 +1133,6 @@ export default function EnterpriseDashboard({
       items: [
         { id: "fuel_intel", label: "Fuel Intelligence", icon: Droplet, roles: ["Super Admin", "Admin", "Operations Manager", "Accountant"] },
         { id: "predictive_maintenance", label: "Predictive Workshops", icon: Wrench, roles: ["Super Admin", "Admin", "Operations Manager"] },
-        { id: "hrms", label: "HRMS & Payroll Portal", icon: Users, roles: ["Super Admin", "Admin", "HR Manager"] },
         { id: "finance", label: "General Ledger & Accounts", icon: BarChart, roles: ["Super Admin", "Admin", "Accountant"] },
       ]
     },
@@ -1176,7 +1174,6 @@ export default function EnterpriseDashboard({
     else if (itemId === "fleet_search") resource = "audit_logs";
     else if (itemId === "fuel_intel") resource = "fuel";
     else if (itemId === "predictive_maintenance") resource = "maintenance";
-    else if (itemId === "hrms") resource = "hrms";
     else if (itemId === "finance") resource = "finance";
     else if (itemId === "files") resource = "documents";
     else if (itemId === "chat") resource = "chat";
@@ -3211,7 +3208,6 @@ export default function EnterpriseDashboard({
                                 else if (item.id === "fleet_search") res = "audit_logs";
                                 else if (item.id === "fuel_intel") res = "fuel";
                                 else if (item.id === "predictive_maintenance") res = "maintenance";
-                                else if (item.id === "hrms") res = "hrms";
                                 else if (item.id === "finance") res = "finance";
                                 else if (item.id === "files") res = "documents";
                                 else if (item.id === "chat") res = "chat";
@@ -4060,18 +4056,6 @@ export default function EnterpriseDashboard({
               exit={{ opacity: 0 }}
             >
               <FinanceDashboard dbUser={dbUser} showFeedback={showFeedback} />
-            </motion.div>
-          )}
-
-          {/* TAB: ENTERPRISE HRMS & PAYROLL */}
-          {activeTab === "hrms" && (
-            <motion.div
-              key="hrms"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-            >
-              <HRMSDashboard dbUser={dbUser} showFeedback={showFeedback} />
             </motion.div>
           )}
 

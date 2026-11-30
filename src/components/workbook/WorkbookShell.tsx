@@ -63,9 +63,10 @@ import FleetDesk from "../fleet/FleetDesk.tsx";
 import FleetAssetValue from "../fleet/FleetAssetValue.tsx";
 import SystemReset from "../fleet/SystemReset.tsx";
 import FinanceDashboard from "../fleet/FinanceDashboard.tsx";
-import HRMSDashboard from "../fleet/HRMSDashboard.tsx";
 import FuelLog from "../fleet/FuelLog.tsx";
-import FleetMaintenance from "../fleet/FleetMaintenance.tsx";
+import WorkshopOverview from "../fleet/WorkshopOverview.tsx";
+import WorkshopExpenses from "../fleet/WorkshopExpenses.tsx";
+import WorkshopTrucks from "../fleet/WorkshopTrucks.tsx";
 import CustomerPortal from "../fleet/CustomerPortal.tsx";
 import VendorPortal from "../fleet/VendorPortal.tsx";
 import ExecutiveBI from "../fleet/ExecutiveBI.tsx";
@@ -78,8 +79,6 @@ import CurrencyRates from "../business/CurrencyRates.tsx";
 import Approvals from "../business/Approvals.tsx";
 import Recurring from "../business/Recurring.tsx";
 import Depreciation from "../business/Depreciation.tsx";
-import StockItems from "../business/StockItems.tsx";
-import PurchaseOrders from "../business/PurchaseOrders.tsx";
 import EmailSettings from "../business/EmailSettings.tsx";
 import CustomFieldsSettings from "../business/CustomFieldsSettings.tsx";
 
@@ -260,10 +259,6 @@ export default function WorkbookShell({
         return <Recurring showFeedback={showFeedback} />;
       case "Depreciation":
         return <Depreciation showFeedback={showFeedback} />;
-      case "StockItems":
-        return <StockItems showFeedback={showFeedback} />;
-      case "PurchaseOrders":
-        return <PurchaseOrders showFeedback={showFeedback} />;
       case "EmailSettings":
         return <EmailSettings showFeedback={showFeedback} />;
       case "CustomFieldsSettings":
@@ -299,14 +294,16 @@ export default function WorkbookShell({
         return <KhataOverview showFeedback={showFeedback} onNavigate={(w, s) => go(w, s)} />;
       case "Partners":
         return <Partners showFeedback={showFeedback} onNavigate={(w, sh, f) => go(w, sh, f)} />;
-      case "HRMSDashboard":
-        return <HRMSDashboard dbUser={dbUser} showFeedback={showFeedback} />;
       case "FuelLog":
         return <FuelLog showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "FuelTransactions":
         return <FuelTransactions showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
-      case "FleetMaintenance":
-        return <FleetMaintenance showFeedback={showFeedback} />;
+      case "WorkshopOverview":
+        return <WorkshopOverview showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
+      case "WorkshopExpenses":
+        return <WorkshopExpenses showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
+      case "WorkshopTrucks":
+        return <WorkshopTrucks showFeedback={showFeedback} />;
       case "CustomerPortal":
         return <CustomerPortal showFeedback={showFeedback} />;
       case "VendorPortal":

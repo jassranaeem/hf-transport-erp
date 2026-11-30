@@ -1,6 +1,6 @@
 /**
  * One search box for the whole app (Ctrl+K) · ہر جگہ تلاش — trucks, khatas, parties, customers,
- * drivers, staff, trips, invoices, quotations, bills and cash-book lines, each with where it opens.
+ * drivers, trips, invoices, quotations, bills and cash-book lines, each with where it opens.
  *
  *   GET /api/search?q=
  */
@@ -42,7 +42,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     add("Trips", trips, (r) => ({ title: `${r.trip_number} · ${r.vehicle_number || ""}`, sub: `${r.origin || ""} → ${r.destination || ""} · ${r.status || ""}`, wb: "fleet", sheet: "fleet_desk", focus: { tripId: r.id } }));
 
     if (fin) {
-      const [invoices, quotes, bills, customers, cash, staff] = await Promise.all([
+      const [invoices, quotes, bills, customers, cash] = await Promise.all([
         rows(sql`select i.id, i.invoice_number, i.total_amount, i.outstanding_balance, c.company from invoices i left join contractors c on c.id = i.contractor_id
           where not i.is_deleted and (i.invoice_number ilike ${like} or i.bilty_number ilike ${like} or i.container_no ilike ${like} or c.company ilike ${like} ${num ? sql`or i.total_amount = ${num}` : sql``}) order by i.id desc limit 6`),
         rows(sql`select id, quotation_number, client_company, status from quotations where not is_deleted and (quotation_number ilike ${like} or client_company ilike ${like}) order by id desc limit 4`).catch(() => []),
@@ -51,14 +51,12 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         num
           ? rows(sql`select id, to_char(entry_date, 'YYYY-MM-DD') d, direction, amount, person, description from cash_transactions where not is_deleted and amount = ${num} order by entry_date desc limit 6`)
           : rows(sql`select id, to_char(entry_date, 'YYYY-MM-DD') d, direction, amount, person, description from cash_transactions where not is_deleted and (person ilike ${like} or description ilike ${like}) order by entry_date desc limit 6`),
-        rows(sql`select id, full_name, employee_code from employees where not is_deleted and (full_name ilike ${like} or employee_code ilike ${like}) order by full_name limit 4`).catch(() => []),
       ]);
       add("Invoices", invoices, (r) => ({ title: r.invoice_number, sub: `${r.company || ""} · ${Number(r.total_amount).toLocaleString()}${r.outstanding_balance > 0 ? ` · due ${Number(r.outstanding_balance).toLocaleString()}` : " · paid"}`, wb: "finance", sheet: "invoices", focus: { invoiceId: r.id } }));
       add("Customers", customers, (r) => ({ title: r.company, sub: `${r.phone || ""}${r.outstanding_balance ? ` · owes ${Number(r.outstanding_balance).toLocaleString()}` : ""}`, wb: "finance", sheet: "invoices", focus: { q: r.company } }));
       add("Quotations", quotes, (r) => ({ title: r.quotation_number, sub: `${r.client_company || ""} · ${r.status || ""}`, wb: "finance", sheet: "quotations" }));
       add("Bills", bills, (r) => ({ title: r.bill_number, sub: `${r.vendor_name} · ${Number(r.amount).toLocaleString()}`, wb: "finance", sheet: "bills_payments_expenses" }));
       add("Cash book", cash, (r) => ({ title: `${r.direction} ${Number(r.amount).toLocaleString()} · ${r.d}`, sub: [r.person, r.description].filter(Boolean).join(" — "), wb: "finance", sheet: "cash_book", focus: { date: r.d } }));
-      add("Staff", staff, (r) => ({ title: r.full_name, sub: r.employee_code, wb: "hr", sheet: "employees" }));
     }
     res.json({ results: out.slice(0, 60) });
   } catch (e: any) {

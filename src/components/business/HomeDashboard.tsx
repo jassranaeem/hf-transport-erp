@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useState } from "react";
 import {
-  Wallet, Users, FileWarning, Truck, ShieldCheck, BellRing, Repeat, Activity, Package, Bot, Settings2, ArrowRight, Search, Loader2,
+  Wallet, Users, FileWarning, Truck, ShieldCheck, BellRing, Repeat, Activity, Wrench, Bot, Settings2, ArrowRight, Search, Loader2,
 } from "lucide-react";
 import { enterpriseFetch } from "../../../client/api.ts";
 import { Btn } from "../ui/kit.tsx";
@@ -95,11 +95,12 @@ const WIDGETS: Widget[] = [
     },
   },
   {
-    id: "stock", title: "Parts running low", urdu: "اسٹاک کم", icon: Package, wb: "workshop", sheet: "stock",
+    id: "workshop", title: "Workshop cost this month", urdu: "ورکشاپ کا خرچہ", icon: Wrench, wb: "workshop", sheet: "overview",
     load: async () => {
-      const r = await enterpriseFetch("/api/stock/items");
-      const low = r.items.filter((i: any) => i.reorder_level > 0 && i.on_hand <= i.reorder_level);
-      return { value: low.length, tone: low.length ? "warn" : undefined, sub: `stock worth ${pkr(r.totals.value)}`, lines: low.slice(0, 3).map((i: any) => [i.name, `${i.on_hand} ${i.unit}`]) };
+      const d = new Date();
+      const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+      const r = await enterpriseFetch(`/api/workshop?from=${from}`);
+      return { value: pkr(r.summary.total), tone: r.summary.flagged ? "warn" : undefined, sub: `${r.summary.entries} entr${r.summary.entries === 1 ? "y" : "ies"} on ${r.summary.trucks} truck${r.summary.trucks === 1 ? "" : "s"}${r.summary.flagged ? ` · ${r.summary.flagged} to check` : ""}`, lines: r.cats.filter((c: any) => c.total > 0).slice(0, 3).map((c: any) => [c.en, pkr(c.total)]) };
     },
   },
 ];

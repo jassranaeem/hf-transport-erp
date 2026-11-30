@@ -11,7 +11,7 @@ import authRouter from "./server/auth.ts";
 import enterpriseRouter from "./server/enterprise.ts";
 import operationsRouter from "./server/operations.ts";
 import financeRouter from "./server/finance.ts";
-import hrRouter from "./server/hr.ts";
+import workshopRouter from "./server/workshop.ts";
 import geminiRouter from "./server/gemini.ts";
 import maintenanceRouter from "./server/maintenance.ts";
 import fuelRouter from "./server/fuel.ts";
@@ -109,7 +109,7 @@ async function startServer() {
   app.use("/api/enterprise", requireAuth, requireApproved, enterpriseRouter);
   app.use("/api/operations", requireAuth, requireApproved, operationsRouter);
   app.use("/api/finance", requireAuth, requireApproved, financeRouter);
-  app.use("/api/hr", requireAuth, requireApproved, hrRouter);
+  app.use("/api/workshop", requireAuth, requireApproved, workshopRouter);
   app.use("/api/gemini", requireAuth, requireApproved, geminiRouter);
   app.use("/api/maintenance", requireAuth, requireApproved, maintenanceRouter);
   app.use("/api/fuel", requireAuth, requireApproved, fuelRouter);

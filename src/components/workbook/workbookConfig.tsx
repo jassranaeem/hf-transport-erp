@@ -13,7 +13,6 @@ import {
   Truck,
   BookOpen,
   Briefcase,
-  UsersRound,
   Droplet,
   Wrench,
   Globe,
@@ -162,28 +161,6 @@ export const WORKBOOKS: WorkbookDef[] = [
     ],
   },
   {
-    id: "hr",
-    label: "HR & Payroll",
-    icon: UsersRound,
-    // Org setup (departments/designations/shifts feed the Employees dropdowns)
-    // before Employees, then day-to-day HR, then recruitment/training last.
-    sheets: [
-      c("overview", "Overview", "HRMSDashboard", "hrms"),
-      e("departments", "Departments", "departments", "hrms"),
-      e("designations", "Designations", "designations", "hrms"),
-      e("shifts", "Shifts", "shifts", "hrms"),
-      e("employees", "Employees", "employees", "hrms"),
-      e("attendance", "Attendance", "attendance", "hrms"),
-      e("leaves", "Leaves", "leaves", "hrms"),
-      e("payrolls", "Payroll", "payrolls", "payroll"),
-      e("driver_performances", "Driver Performance", "driver_performances", "hrms"),
-      e("staff_performances", "Staff Performance", "staff_performances", "hrms"),
-      e("recruitment_jobs", "Recruitment Jobs", "recruitment_jobs", "hrms"),
-      e("recruitment_applicants", "Applicants", "recruitment_applicants", "hrms"),
-      e("trainings", "Trainings", "trainings", "hrms"),
-    ],
-  },
-  {
     id: "fuel",
     label: "Fuel",
     icon: Droplet,
@@ -202,22 +179,11 @@ export const WORKBOOKS: WorkbookDef[] = [
     id: "workshop",
     label: "Workshop",
     icon: Wrench,
-    // Who does the work (workshops/mechanics) first, then the work itself
-    // (maintenance/schedules/job cards/parts), then breakdowns & reminders.
+    // What the trucks cost in the workshop — picked up from the truck ledgers (Tyre, Parts bill, Garage, Mobil oil, Battery)
     sheets: [
-      c("overview", "Overview", "FleetMaintenance", "maintenance"),
-      c("stock", "Parts Stock · اسٹاک", "StockItems", "maintenance"),
-      c("purchase_orders", "Purchase Orders · خریداری آرڈر", "PurchaseOrders", "maintenance"),
-      e("workshops", "Workshops", "workshops", "maintenance"),
-      e("mechanics", "Mechanics", "mechanics", "maintenance"),
-      e("vehicle_maintenance", "Maintenance", "vehicle_maintenance", "maintenance"),
-      e("service_schedules", "Service Schedules", "service_schedules", "maintenance"),
-      e("job_cards", "Job Cards", "job_cards", "maintenance"),
-      e("spare_parts_usage", "Spare Parts", "spare_parts_usage", "maintenance"),
-      e("tyre_management", "Tyres", "tyre_management", "maintenance"),
-      e("battery_management", "Batteries", "battery_management", "maintenance"),
-      e("breakdown_management", "Breakdowns", "breakdown_management", "maintenance"),
-      e("maintenance_reminders", "Reminders", "maintenance_reminders", "maintenance"),
+      c("overview", "Overview · جائزہ", "WorkshopOverview", "maintenance"),
+      c("expenses", "Expenses · خرچے", "WorkshopExpenses", "maintenance"),
+      c("by_truck", "By Truck · ٹرک وار", "WorkshopTrucks", "maintenance"),
     ],
   },
   {

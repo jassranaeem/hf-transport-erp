@@ -445,7 +445,7 @@ async function fuelTheftAlerts(): Promise<Alert[]> {
         calc, // step-by-step litres-vs-km maths (may be null if odometers missing)
         resolveUrl: `/api/fuel/theft-detection/resolve/${a.id}`,
       },
-      links: [{ label: "Open Fuel Theft Audit", wb: "fuel", sheet: "theft" }],
+      links: [{ label: "Open Theft & Security Alerts", wb: "fuel", sheet: "theft" }],
     };
   });
 }

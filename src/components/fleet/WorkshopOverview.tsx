@@ -1,0 +1,118 @@
+/**
+ * Workshop Overview · ورکشاپ کا جائزہ — what the trucks cost in the workshop, from the truck ledgers, by itself.
+ */
+import React, { useState } from "react";
+import { Wrench, Loader2, AlertTriangle, BookOpen } from "lucide-react";
+import { Card, Empty, KpiStrip, PageHeader } from "../ui/kit.tsx";
+import { CAT_COLOR, RANGES, RangeKey, dmy, mon, n0, useWorkshop } from "./workshopShared.tsx";
+
+type Feedback = (type: "success" | "error", message: string) => void;
+
+export default function WorkshopOverview({ showFeedback, onNavigate }: { showFeedback: Feedback; onNavigate?: (wb: string, sheet: string, focus?: any) => void }) {
+  const [range, setRange] = useState<RangeKey>("fy");
+  const { data, err, loading, reload } = useWorkshop("", range, showFeedback);
+  const s = data?.summary;
+  const maxMonth = Math.max(1, ...(data?.months || []).map((m: any) => m.total));
+  const maxTruck = Math.max(1, ...(data?.topTrucks || []).map((t: any) => t.total));
+  const flagged = (data?.rows || []).filter((r: any) => r.flags.some((f: any) => f.level === "amber")).slice(0, 8);
+
+  return (
+    <div className="p-3 space-y-3">
+      <PageHeader
+        title="Workshop Overview"
+        urdu="ورکشاپ کا جائزہ"
+        icon={<Wrench />}
+        subtitle={<span dir="auto">What the trucks cost in the workshop — tyres, parts, garage, mobil oil, batteries. Written once in the truck ledger, it comes here by itself. · ٹرک کھاتے میں ایک بار لکھیں، یہاں خود آ جاتا ہے۔</span>}
+      />
+
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="inline-flex rounded-lg border border-[#CBD5E1] p-0.5 bg-white">
+          {RANGES.map((r) => (
+            <button key={r.k} onClick={() => setRange(r.k)} className={`rounded-md px-2.5 py-1 ${range === r.k ? "bg-[#24539B] text-white font-semibold" : "text-[#4B5563]"}`}>{r.l}</button>
+          ))}
+        </div>
+        {loading && <Loader2 className="w-4 h-4 animate-spin text-[#6B7280]" />}
+      </div>
+
+      {err ? (
+        <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-4 text-sm text-[#991B1B] space-y-2" dir="auto">
+          <div className="font-semibold">The workshop figures could not be loaded · نہیں کھل سکے</div>
+          <div>{err}</div>
+          <button type="button" onClick={reload} className="rounded-lg bg-[#24539B] px-3 py-1.5 text-xs font-semibold text-white">Try again · دوبارہ</button>
+        </div>
+      ) : !data ? (
+        <div className="text-sm text-[#6B7280] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
+      ) : s.entries === 0 ? (
+        <Card><Empty icon={<Wrench />} title="No workshop expense in these dates" hint="Write a truck expense of the kind Tyre, Parts bill, Garage, Mobil oil or Battery in the truck's ledger — it appears here by itself. · ٹرک کھاتے میں ٹائر، پرزے، گیراج، موبل آئل یا بیٹری کا خرچہ لکھیں۔" /></Card>
+      ) : (
+        <>
+          <KpiStrip
+            items={[
+              { label: "Workshop cost PKR · خرچہ", value: n0(s.total), sub: s.total >= 1_000_000 ? `${(s.total / 1_000_000).toFixed(2)} M` : undefined },
+              { label: "Entries · اندراجات", value: n0(s.entries) },
+              { label: "Trucks · ٹرک", value: n0(s.trucks), sub: `PKR ${n0(s.avgPerTruck)} per truck` },
+              { label: "Needs a look · دیکھیں", value: n0(s.flagged), tone: s.flagged ? "warn" : undefined, onClick: s.flagged ? () => onNavigate?.("workshop", "expenses") : undefined, sub: s.flagged ? "tap to see them" : "nothing odd" },
+            ]}
+          />
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {data.cats.map((c: any) => (
+              <div key={c.category} className="rounded-xl border border-[#E3E8EF] bg-white p-3">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#4B5563]"><span className="w-2.5 h-2.5 rounded-full" style={{ background: CAT_COLOR[c.category] }} />{c.en} <span className="text-[#9CA3AF]" dir="rtl">{c.ur}</span></div>
+                <div className="text-[18px] font-semibold tabular-nums mt-1">{n0(c.total)}</div>
+                <div className="text-[11.5px] text-[#6B7280]">{c.count} entr{c.count === 1 ? "y" : "ies"}{s.total ? ` · ${Math.round((c.total / s.total) * 100)}%` : ""}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Card title="Month by month · مہینہ وار">
+              <div className="space-y-1.5">
+                {data.months.map((m: any) => (
+                  <div key={m.month} className="flex items-center gap-2 text-[12px]">
+                    <span className="w-14 text-[#6B7280] tabular-nums">{mon(m.month)}</span>
+                    <div className="flex-1 h-4 rounded bg-[#F1F4F9] overflow-hidden"><div className="h-full bg-[#24539B]" style={{ width: `${Math.max(2, (m.total / maxMonth) * 100)}%` }} /></div>
+                    <span className="w-24 text-right tabular-nums">{n0(m.total)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+            <Card title="Trucks that cost the most · سب سے زیادہ خرچہ" actions={onNavigate && <button type="button" onClick={() => onNavigate("workshop", "by_truck")} className="text-[12px] font-semibold text-[#24539B] hover:underline">All trucks →</button>}>
+              <div className="space-y-1.5">
+                {data.topTrucks.map((t: any) => (
+                  <div key={t.truck} className="flex items-center gap-2 text-[12px]">
+                    <span className="w-24 font-semibold truncate">{t.truck}</span>
+                    <div className="flex-1 h-4 rounded bg-[#F1F4F9] overflow-hidden"><div className="h-full bg-[#B45309]" style={{ width: `${Math.max(2, (t.total / maxTruck) * 100)}%` }} /></div>
+                    <span className="w-24 text-right tabular-nums">{n0(t.total)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+
+          {flagged.length > 0 && (
+            <Card title={<span className="flex items-center gap-1.5 text-[#92400E]"><AlertTriangle className="w-4 h-4" /> Worth a look · دیکھنے کی چیزیں</span>} bodyClassName="">
+              <ul className="divide-y divide-[#F1F4F9]">
+                {flagged.map((r: any) => (
+                  <li key={r.id} className="px-4 py-2.5 text-[12.5px] flex flex-wrap items-start gap-x-3 gap-y-0.5">
+                    <b className="w-20">{r.truck}</b>
+                    <span className="tabular-nums text-[#6B7280] w-20">{dmy(r.date)}</span>
+                    <span className="tabular-nums w-24">{r.label} · {n0(r.paid)}</span>
+                    <span className="flex-1 min-w-[220px] text-[#92400E]" dir="auto">{r.flags.filter((f: any) => f.level === "amber").map((f: any) => f.text).join(" · ")}</span>
+                    {onNavigate && <button type="button" onClick={() => onNavigate("khata", "truck_ledgers", { ledgerId: r.ledgerId, entryId: r.id })} className="inline-flex items-center gap-1 text-[#24539B] hover:underline"><BookOpen className="w-3.5 h-3.5" /> ledger</button>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          <div className="rounded-xl border border-[#C9D7EC] bg-[#F5F9FF] px-4 py-3 text-[12.5px] text-[#1E3A8A] space-y-1" dir="auto">
+            <div className="font-semibold">How this is worked out · حساب کیسے لگتا ہے</div>
+            <div>Every truck-ledger expense of the kind <b>Tyre, Parts bill, Garage, Mobil oil or Battery</b> is a workshop expense; its truck is the ledger's truck. Nothing is typed here. If a repair was written under “Other”, change its kind in the ledger and it joins.</div>
+            <div>Checks: the same amount twice within 3 days, mobil oil again within 14 days, a battery again within 60 days, an amount more than 4× what that kind usually costs.</div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
