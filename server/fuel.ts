@@ -1027,8 +1027,8 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
       }
       // benchmark litres: the trip's, else the route's, else worked out from the distance
       let benchmark = t.fuelBenchmark || t.routeBenchmarkFuel || t.expectedFuel || 0;
-      let benchmarkFrom = t.fuelBenchmark ? "trip" : t.routeBenchmarkFuel ? "route" : t.expectedFuel ? "trip (expected)" : "";
-      if (!benchmark && distance > 0) { benchmark = Math.round(distance / KMPL); benchmarkFrom = `calculated: ${distance} km ÷ ${KMPL} km per litre`; }
+      let benchmarkFrom = t.fuelBenchmark ? "trip · ٹرپ" : t.routeBenchmarkFuel ? "route · روٹ" : t.expectedFuel ? "trip (expected) · ٹرپ (متوقع)" : "";
+      if (!benchmark && distance > 0) { benchmark = Math.round(distance / KMPL); benchmarkFrom = `calculated: ${distance} km ÷ ${KMPL} km per litre · حساب: ${distance} کلومیٹر ÷ ${KMPL} کلومیٹر فی لیٹر`; }
       const kmpl = f.litres > 0 && distance > 0 ? +(distance / f.litres).toFixed(2) : null;
       const costPerKm = distance > 0 && f.cost > 0 ? Math.round(f.cost / distance) : null;
       const avgRate = f.litres > 0 ? Math.round(f.cost / f.litres) : null;
@@ -1058,7 +1058,7 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
         costPerKm,
         avgRatePerLitre: avgRate,
         fuelShareOfRevenue: t.revenue > 0 && f.cost > 0 ? Math.round((f.cost / t.revenue) * 100) : null,
-        note: f.litres > 0 ? (distance > 0 ? "" : "No distance is known for this trip (not on the trip, not on the route, and the GPS has no trail for these days).") : "No diesel entry of this truck falls on the days of this trip.",
+        note: f.litres > 0 ? (distance > 0 ? "" : "No distance is known for this trip (not on the trip, not on the route, and the GPS has no trail for these days). · اس ٹرپ کا فاصلہ معلوم نہیں (نہ ٹرپ میں، نہ روٹ میں، اور ان دنوں کی جی پی ایس ٹریل بھی نہیں).") : "No diesel entry of this truck falls on the days of this trip. · اس ٹرپ کے دنوں میں اس ٹرک کا کوئی ڈیزل اندراج نہیں۔",
       });
     }
 
@@ -1429,7 +1429,7 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
       byVehicle.get(r.vehicleId)!.push(r);
     }
 
-    type Flag = { code: string; severity: "Low" | "Medium" | "High" | "Critical"; detail: string };
+    type Flag = { code: string; severity: "Low" | "Medium" | "High" | "Critical"; detail: string; detailUr?: string };
     const txnFindings: Array<{
       transactionId: number;
       transactionNumber: string;
@@ -1489,19 +1489,20 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
               code: "FUEL_OVER_BENCHMARK",
               severity: pct > 60 ? "Critical" : pct > 30 ? "High" : "Medium",
               detail: `${f.estimated ? `Paid PKR ${Number(f.total || 0).toLocaleString()} (≈${litres} L at the going rate — the entry does not say the litres)` : `Drew ${litres} L`} but the ${legKm} km driven before the next fill only justifies ~${expectedLitresForLeg} L (+${pct}% / ${overdrawLitresForLeg} L over).`,
+              detailUr: `${f.estimated ? `${Number(f.total || 0).toLocaleString()} روپے ادا ہوئے (تقریباً ${litres} لیٹر — اندراج میں لیٹر نہیں لکھے)` : `${litres} لیٹر ڈلوائے گئے`} مگر اگلی فل سے پہلے کے ${legKm} کلومیٹر کے لیے صرف تقریباً ${expectedLitresForLeg} لیٹر بنتے ہیں (${pct}٪ یعنی ${overdrawLitresForLeg} لیٹر زائد)۔`,
             });
           }
           if (legKmpl < 2.0) {
-            flags.push({ code: "IMPLAUSIBLE_LOW_KMPL", severity: "High", detail: `Only ${legKmpl} km per litre on this leg${f.estimated ? " (litres worked out from the amount)" : ""} — well below what a loaded truck can burn; likely siphoning.` });
+            flags.push({ code: "IMPLAUSIBLE_LOW_KMPL", severity: "High", detail: `Only ${legKmpl} km per litre on this leg${f.estimated ? " (litres worked out from the amount)" : ""} — well below what a loaded truck can burn; likely siphoning.`, detailUr: `اس سفر میں صرف ${legKmpl} کلومیٹر فی لیٹر${f.estimated ? " (لیٹر رقم سے نکالے گئے)" : ""} — لوڈڈ ٹرک کے لیے بہت کم؛ ڈیزل نکالے جانے کا امکان۔` });
           }
           if (legKmpl > 7.0) {
-            flags.push({ code: "IMPLAUSIBLE_HIGH_KMPL", severity: "Medium", detail: `${legKmpl} km per litre on this leg — fill may be logged against the wrong vehicle, or the odometer was over-stated.` });
+            flags.push({ code: "IMPLAUSIBLE_HIGH_KMPL", severity: "Medium", detail: `${legKmpl} km per litre on this leg — fill may be logged against the wrong vehicle, or the odometer was over-stated.`, detailUr: `اس سفر میں ${legKmpl} کلومیٹر فی لیٹر — فل غلط گاڑی کے نام لگی ہو سکتی ہے یا اوڈو میٹر بڑھا کر لکھا گیا۔` });
           }
         }
 
         // tank over-capacity
         if (litres > TANK && !f.estimated) {
-          flags.push({ code: "TANK_OVER_CAPACITY", severity: "High", detail: `Single fill of ${litres} L exceeds the ${TANK} L tank capacity.` });
+          flags.push({ code: "TANK_OVER_CAPACITY", severity: "High", detail: `Single fill of ${litres} L exceeds the ${TANK} L tank capacity.`, detailUr: `ایک فل ${litres} لیٹر کی ہے جو ٹینک کی گنجائش ${TANK} لیٹر سے زیادہ ہے۔` });
         }
 
         // odometer rollback / implausible jump vs previous fill (same "0 = unknown" guard as above)
@@ -1509,19 +1510,19 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
           const d = f.odometer - prev.odometer;
           const hrs = Math.abs(new Date(f.date).getTime() - new Date(prev.date).getTime()) / HOUR;
           if (d < 0) {
-            flags.push({ code: "ODOMETER_ROLLBACK", severity: "Critical", detail: `Odometer went backwards ${prev.odometer} → ${f.odometer} since the previous fill.` });
+            flags.push({ code: "ODOMETER_ROLLBACK", severity: "Critical", detail: `Odometer went backwards ${prev.odometer} → ${f.odometer} since the previous fill.`, detailUr: `پچھلی فل کے بعد اوڈو میٹر پیچھے چلا گیا: ${prev.odometer} ← ${f.odometer}۔` });
           } else if (d > 3000 && hrs < 24) {
-            flags.push({ code: "ODOMETER_JUMP", severity: "High", detail: `Odometer jumped ${d} km in ${hrs.toFixed(1)} h — physically implausible.` });
+            flags.push({ code: "ODOMETER_JUMP", severity: "High", detail: `Odometer jumped ${d} km in ${hrs.toFixed(1)} h — physically implausible.`, detailUr: `اوڈو میٹر ${hrs.toFixed(1)} گھنٹے میں ${d} کلومیٹر آگے بڑھا — ناممکن بات۔` });
           }
           if (hrs < 3 && prev.vehicleId === f.vehicleId && !f.ledgerEntryId && !prev.ledgerEntryId) {
-            flags.push({ code: "RAPID_REFILL", severity: "High", detail: `Refuelled again only ${hrs.toFixed(1)} h after the previous fill — possible card abuse or siphoning.` });
+            flags.push({ code: "RAPID_REFILL", severity: "High", detail: `Refuelled again only ${hrs.toFixed(1)} h after the previous fill — possible card abuse or siphoning.`, detailUr: `پچھلی فل کے صرف ${hrs.toFixed(1)} گھنٹے بعد دوبارہ ڈیزل لیا — کارڈ کا غلط استعمال یا ڈیزل نکالنے کا امکان۔` });
           }
         }
 
         // night refill
         const hr = new Date(f.date).getHours();
         if (!f.ledgerEntryId && (hr >= 22 || hr < 5)) {
-          flags.push({ code: "NIGHT_REFILL", severity: "Low", detail: `Fill booked at ${String(hr).padStart(2, "0")}:00 — outside normal fuelling hours.` });
+          flags.push({ code: "NIGHT_REFILL", severity: "Low", detail: `Fill booked at ${String(hr).padStart(2, "0")}:00 — outside normal fuelling hours.`, detailUr: `فل رات ${String(hr).padStart(2, "0")}:00 بجے درج ہوئی — عام فل کے اوقات سے باہر۔` });
         }
 
         // fuel without a trip
@@ -1535,7 +1536,7 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
             return x >= s && x <= e;
           });
           if (!covering && vt.length > 0) {
-            flags.push({ code: "FUEL_WITHOUT_TRIP", severity: "Medium", detail: `Fuel drawn with no linked trip and no active trip for ${f.vehicleNumber} around this date.` });
+            flags.push({ code: "FUEL_WITHOUT_TRIP", severity: "Medium", detail: `Fuel drawn with no linked trip and no active trip for ${f.vehicleNumber} around this date.`, detailUr: `ڈیزل لیا گیا مگر کوئی ٹرپ منسلک نہیں، اور ${f.vehicleNumber} کی اس تاریخ کے آس پاس کوئی چلتی ٹرپ بھی نہیں۔` });
           }
         }
 
@@ -1668,7 +1669,7 @@ export async function runIntegrityAudit(q: Record<string, string>, userId?: numb
           driverId: tf.driverId,
           transactionId: tf.transactionId,
           severity: worst.severity,
-          description: `[${tf.transactionNumber}] ${worst.detail}`,
+          description: `[${tf.transactionNumber}] ${worst.detail}${worst.detailUr ? ` — ${worst.detailUr}` : ""}`,
           createdBy: userId,
         });
         raised++;

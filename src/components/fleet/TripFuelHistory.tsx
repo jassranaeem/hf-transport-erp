@@ -46,10 +46,10 @@ export default function TripFuelHistory({
           <p className="text-[12px] text-[#6B7280]" dir="auto">Per trip: litres drawn, cost, km per litre, and vs the route benchmark · فی ٹرپ فیول، لاگت، اوسط</p>
         </div>
         <div className="flex-1" />
-        <label className="flex flex-col text-[11px] text-[#6B7280]">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="border border-[#E5E7EB] rounded px-2 py-1 text-sm" /></label>
-        <label className="flex flex-col text-[11px] text-[#6B7280]">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="border border-[#E5E7EB] rounded px-2 py-1 text-sm" /></label>
+        <label className="flex flex-col text-[11px] text-[#6B7280]">From · سے<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="border border-[#E5E7EB] rounded px-2 py-1 text-sm" /></label>
+        <label className="flex flex-col text-[11px] text-[#6B7280]">To · تک<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="border border-[#E5E7EB] rounded px-2 py-1 text-sm" /></label>
         <button onClick={load} disabled={loading} className="h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white text-sm flex items-center gap-1.5 disabled:opacity-60">
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Refresh · تازہ کریں
         </button>
         <ModuleDataIO entityKey="fuel_transactions" label="Fuel Transactions" onImported={load} />
       </div>
@@ -73,11 +73,11 @@ export default function TripFuelHistory({
 
       {s && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <Tile label="Trips (with fuel)" value={`${s.tripsWithFuel} / ${s.trips}`} />
-          <Tile label="Total litres" value={`${s.totalLitres.toLocaleString()} L`} />
-          <Tile label="Total fuel cost" value={PKR(s.totalFuelCost)} tone="bad" />
-          <Tile label={`Avg km / litre (${s.measuredTrips ?? 0} trips with km)`} value={s.avgKmPerLitre ?? "—"} tone="good" />
-          <Tile label="Over benchmark" value={`${s.overBenchmarkTrips} trips`} tone={s.overBenchmarkTrips ? "bad" : "good"} />
+          <Tile label="Trips (with fuel) · ٹرپس (ڈیزل والی)" value={`${s.tripsWithFuel} / ${s.trips}`} />
+          <Tile label="Total litres · کل لیٹر" value={`${s.totalLitres.toLocaleString()} L`} />
+          <Tile label="Total fuel cost · ڈیزل کی کل لاگت" value={PKR(s.totalFuelCost)} tone="bad" />
+          <Tile label={`Avg km / litre · اوسط کلومیٹر فی لیٹر (${s.measuredTrips ?? 0} trips)`} value={s.avgKmPerLitre ?? "—"} tone="good" />
+          <Tile label="Over benchmark · معیار سے زیادہ" value={`${s.overBenchmarkTrips} trips · ٹرپس`} tone={s.overBenchmarkTrips ? "bad" : "good"} />
         </div>
       )}
 
@@ -87,18 +87,18 @@ export default function TripFuelHistory({
             <thead className="bg-[#F8FAFC] text-[#4B5563] text-[11.5px]">
               <tr>
                 <th className="px-1 py-1.5"></th>
-                <th className="text-left px-3 py-2">Trip</th>
-                <th className="text-left px-3 py-2">Route</th>
-                <th className="text-left px-3 py-2">Truck</th>
-                <th className="text-right px-3 py-2">Km</th>
-                <th className="text-right px-3 py-2">Litres</th>
-                <th className="text-right px-3 py-2">Fills</th>
-                <th className="text-right px-3 py-2">Fuel cost</th>
-                <th className="text-right px-3 py-2">Benchmark L</th>
-                <th className="text-right px-3 py-2">Variance</th>
-                <th className="text-right px-3 py-2">km/L</th>
-                <th className="text-right px-3 py-2">Cost/km</th>
-                <th className="text-right px-3 py-2">Fuel % rev</th>
+                <th className="text-left px-3 py-2">Trip · ٹرپ</th>
+                <th className="text-left px-3 py-2">Route · روٹ</th>
+                <th className="text-left px-3 py-2">Truck · ٹرک</th>
+                <th className="text-right px-3 py-2">Km · کلومیٹر</th>
+                <th className="text-right px-3 py-2">Litres · لیٹر</th>
+                <th className="text-right px-3 py-2">Fills · فل</th>
+                <th className="text-right px-3 py-2">Fuel cost · لاگت</th>
+                <th className="text-right px-3 py-2">Benchmark L · معیار لیٹر</th>
+                <th className="text-right px-3 py-2">Variance · فرق</th>
+                <th className="text-right px-3 py-2">km/L · کلومیٹر فی لیٹر</th>
+                <th className="text-right px-3 py-2">Cost/km · لاگت فی کلومیٹر</th>
+                <th className="text-right px-3 py-2">Fuel % rev · آمدن کا ڈیزل ٪</th>
               </tr>
             </thead>
             <tbody>
@@ -130,29 +130,29 @@ export default function TripFuelHistory({
                       <tr className="bg-[#F9FAFB]">
                         <td colSpan={13} className="px-4 py-3">
                           <div className="text-[11px] font-bold text-slate-600 mb-2" dir="auto">
-                            {t.tripNumber} — {t.route || "route not set"} · full working
+                            {t.tripNumber} — {t.route || "route not set · روٹ درج نہیں"} · full working · مکمل حساب
                           </div>
                           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1 text-[12px]">
-                            <Calc k="Distance" v={t.distanceKm > 0 ? `${NUM(t.distanceKm)} km (${t.distanceFrom === "gps" ? "measured by the GPS" : t.distanceFrom === "route" ? "the route's distance" : "the trip's distance"})` : "not known"} />
-                            <Calc k="Diesel entries" v={`${t.fills || 0}${t.fuelByDates ? " (counted by the days of the trip)" : " (tied to this trip)"}`} />
-                            <Calc k="Litres drawn" v={`${t.litres || 0} L  (sum of the slips)`} />
-                            <Calc k="Fuel cost" v={`${PKR(t.fuelCost)}  (sum of the slips)`} />
-                            <Calc k="Avg rate / litre" v={`${PKR(t.fuelCost)} ÷ ${t.litres || 0} L = ${PKR(t.avgRatePerLitre)}`} />
-                            <Calc k="Mileage (km / L)" v={`${NUM(t.distanceKm)} ÷ ${t.litres || 0} = ${t.kmPerLitre ?? "—"} km/L`} />
-                            <Calc k="Cost / km" v={`${PKR(t.fuelCost)} ÷ ${NUM(t.distanceKm)} km = ${PKR(t.costPerKm)}`} />
-                            <Calc k="Benchmark litres" v={t.benchmarkLitres ? `${t.benchmarkLitres} L (${t.benchmarkFrom})` : "not known (no distance)"} />
+                            <Calc k="Distance · فاصلہ" v={t.distanceKm > 0 ? `${NUM(t.distanceKm)} km (${t.distanceFrom === "gps" ? "measured by the GPS · جی پی ایس سے ناپا" : t.distanceFrom === "route" ? "the route's distance · روٹ کا فاصلہ" : "the trip's distance · ٹرپ کا فاصلہ"})` : "not known · معلوم نہیں"} />
+                            <Calc k="Diesel entries · ڈیزل اندراج" v={`${t.fills || 0}${t.fuelByDates ? " (counted by the days of the trip · ٹرپ کے دنوں سے گنے)" : " (tied to this trip · اسی ٹرپ کے)"}`} />
+                            <Calc k="Litres drawn · ڈلوائے لیٹر" v={`${t.litres || 0} L  (sum of the entries · اندراجات کا جوڑ)`} />
+                            <Calc k="Fuel cost · ڈیزل کی لاگت" v={`${PKR(t.fuelCost)}  (sum of the entries · اندراجات کا جوڑ)`} />
+                            <Calc k="Avg rate / litre · اوسط ریٹ فی لیٹر" v={`${PKR(t.fuelCost)} ÷ ${t.litres || 0} L = ${PKR(t.avgRatePerLitre)}`} />
+                            <Calc k="Mileage (km / L) · ایوریج" v={`${NUM(t.distanceKm)} ÷ ${t.litres || 0} = ${t.kmPerLitre ?? "—"} km/L`} />
+                            <Calc k="Cost / km · لاگت فی کلومیٹر" v={`${PKR(t.fuelCost)} ÷ ${NUM(t.distanceKm)} km = ${PKR(t.costPerKm)}`} />
+                            <Calc k="Benchmark litres · معیار لیٹر" v={t.benchmarkLitres ? `${t.benchmarkLitres} L (${t.benchmarkFrom})` : "not known (no distance) · معلوم نہیں (فاصلہ نہیں)"} />
                             <Calc
-                              k="Variance vs benchmark"
+                              k="Variance vs benchmark · معیار سے فرق"
                               v={
                                 t.varianceLitres == null
-                                  ? "needs the litres and a benchmark"
+                                  ? "needs the litres and a benchmark · لیٹر اور معیار چاہیے"
                                   : `${t.litres || 0} − ${t.benchmarkLitres} = ${t.varianceLitres > 0 ? "+" : ""}${t.varianceLitres} L (${t.variancePercent}%)`
                               }
                               tone={(t.varianceLitres ?? 0) > 0 ? "bad" : "good"}
                             />
-                            <Calc k="Trip revenue" v={PKR(t.revenue)} />
-                            <Calc k="Fuel as % of revenue" v={t.fuelShareOfRevenue != null ? `${PKR(t.fuelCost)} ÷ ${PKR(t.revenue)} = ${t.fuelShareOfRevenue}%` : "—"} />
-                            <Calc k="Departure → arrival" v={`${t.departure ? new Date(t.departure).toLocaleDateString() : "—"} → ${t.arrival ? new Date(t.arrival).toLocaleDateString() : "—"}`} />
+                            <Calc k="Trip revenue · ٹرپ کی آمدن" v={PKR(t.revenue)} />
+                            <Calc k="Fuel as % of revenue · آمدن میں ڈیزل کا حصہ" v={t.fuelShareOfRevenue != null ? `${PKR(t.fuelCost)} ÷ ${PKR(t.revenue)} = ${t.fuelShareOfRevenue}%` : "—"} />
+                            <Calc k="Departure → arrival · روانگی ← آمد" v={`${t.departure ? new Date(t.departure).toLocaleDateString() : "—"} → ${t.arrival ? new Date(t.arrival).toLocaleDateString() : "—"}`} />
                           </div>
                           {t.varianceLitres != null && t.variancePercent > 10 && (
                             <p className="mt-2 text-[11px] text-[#B00005]" dir="auto">
@@ -172,7 +172,7 @@ export default function TripFuelHistory({
                 );
               })}
               {(!data?.trips || data.trips.length === 0) && (
-                <tr><td colSpan={13} className="px-2 py-6 text-center text-[#9CA3AF]">No trips in range.</td></tr>
+                <tr><td colSpan={13} className="px-2 py-6 text-center text-[#9CA3AF]">No trips in range. · ان تاریخوں میں کوئی ٹرپ نہیں۔</td></tr>
               )}
             </tbody>
           </table>

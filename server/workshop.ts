@@ -31,7 +31,7 @@ const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 
 interface Entry {
   id: number; ledgerId: number; date: string; category: string; description: string; paid: number; method: string | null;
-  key: string; vehicleId: number | null; truck: string; flags: Array<{ code: string; level: "amber" | "info"; text: string }>;
+  key: string; vehicleId: number | null; truck: string; flags: Array<{ code: string; level: "amber" | "info"; text: string; textUr: string }>;
 }
 
 async function loadEntries(): Promise<Entry[]> {
@@ -70,22 +70,22 @@ function addChecks(all: Entry[]) {
   for (const e of all) groups.set(`${e.key}|${e.category}`, [...(groups.get(`${e.key}|${e.category}`) || []), e]);
   // a set of tyres or a pair of batteries is often paid in pieces over a few days, so a gap under 3 days is one purchase;
   // tyres are not checked (a truck's tyres are bought in lots, whenever they are needed)
-  const AGAIN: Record<string, { days: number; text: (d: number) => string }> = {
-    MobilOil: { days: 14, text: (d) => `Mobil oil paid for again only ${d} days after the last oil entry of this truck — oil is not changed that often` },
-    Battery: { days: 60, text: (d) => `A battery paid for again only ${d} days after the last one — a battery should last much longer` },
+  const AGAIN: Record<string, { days: number; text: (d: number) => string; ur: (d: number) => string }> = {
+    MobilOil: { days: 14, text: (d) => `Mobil oil paid for again only ${d} days after the last oil entry of this truck — oil is not changed that often`, ur: (d) => `موبل آئل اس ٹرک کی پچھلی آئل کی اندراج کے صرف ${d} دن بعد دوبارہ ادا کیا گیا — آئل اتنی جلدی نہیں بدلا جاتا` },
+    Battery: { days: 60, text: (d) => `A battery paid for again only ${d} days after the last one — a battery should last much longer`, ur: (d) => `بیٹری پچھلی کے صرف ${d} دن بعد دوبارہ ادا کی گئی — بیٹری اس سے بہت زیادہ چلنی چاہیے` },
   };
   for (const list of groups.values()) {
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       const prev = i > 0 ? list[i - 1] : null;
       const dup = list.find((o, j) => j !== i && o.paid === e.paid && Math.abs(daysBetween(o.date, e.date)) <= 3);
-      if (dup) e.flags.push({ code: "DUPLICATE", level: "amber", text: `The same amount (PKR ${n0(e.paid)}) for ${CAT_NAME[e.category].en.toLowerCase()} is on this truck twice within 3 days — it may have been entered twice` });
+      if (dup) e.flags.push({ code: "DUPLICATE", level: "amber", text: `The same amount (PKR ${n0(e.paid)}) for ${CAT_NAME[e.category].en.toLowerCase()} is on this truck twice within 3 days — it may have been entered twice`, textUr: `اسی ٹرک پر ${CAT_NAME[e.category].ur} کی وہی رقم (${n0(e.paid)} روپے) ۳ دن کے اندر دو بار درج ہے — شاید دو بار لکھ دی گئی ہو` });
       else if (prev && AGAIN[e.category]) {
         const d = daysBetween(prev.date, e.date);
-        if (d >= 3 && d < AGAIN[e.category].days) e.flags.push({ code: "TOO_SOON", level: "amber", text: AGAIN[e.category].text(d) });
+        if (d >= 3 && d < AGAIN[e.category].days) e.flags.push({ code: "TOO_SOON", level: "amber", text: AGAIN[e.category].text(d), textUr: AGAIN[e.category].ur(d) });
       }
       const u = usual.get(e.category) || 0;
-      if (u > 0 && e.paid > u * 4) e.flags.push({ code: "UNUSUAL_AMOUNT", level: "amber", text: `PKR ${n0(e.paid)} is ${(e.paid / u).toFixed(1)}× what ${CAT_NAME[e.category].en.toLowerCase()} usually cost (PKR ${n0(u)} is the middle value over all trucks)` });
+      if (u > 0 && e.paid > u * 4) e.flags.push({ code: "UNUSUAL_AMOUNT", level: "amber", text: `PKR ${n0(e.paid)} is ${(e.paid / u).toFixed(1)}× what ${CAT_NAME[e.category].en.toLowerCase()} usually cost (PKR ${n0(u)} is the middle value over all trucks)`, textUr: `${n0(e.paid)} روپے ${CAT_NAME[e.category].ur} کے عام خرچے سے ${(e.paid / u).toFixed(1)} گنا ہیں (تمام ٹرکوں کی درمیانی رقم ${n0(u)} روپے ہے)` });
     }
   }
 }
@@ -126,7 +126,7 @@ router.get("/", requireAuth, async (req: AuthRequest, res: Response) => {
       cats,
       months,
       topTrucks: [...top.values()].sort((a, b) => b.total - a.total).slice(0, 10),
-      rows: inRange.slice().reverse().slice(0, 3000).map((e) => ({ ...e, label: CAT_NAME[e.category].en })),
+      rows: inRange.slice().reverse().slice(0, 3000).map((e) => ({ ...e, label: `${CAT_NAME[e.category].en} · ${CAT_NAME[e.category].ur}` })),
       truncated: inRange.length > 3000,
     });
   } catch (e: any) {

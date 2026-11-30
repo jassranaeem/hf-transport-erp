@@ -22,7 +22,7 @@ export default function WorkshopOverview({ showFeedback, onNavigate }: { showFee
         title="Workshop Overview"
         urdu="ورکشاپ کا جائزہ"
         icon={<Wrench />}
-        subtitle={<span dir="auto">What the trucks cost in the workshop — tyres, parts, garage, mobil oil, batteries. Written once in the truck ledger, it comes here by itself. · ٹرک کھاتے میں ایک بار لکھیں، یہاں خود آ جاتا ہے۔</span>}
+        subtitle={<span dir="auto">What the trucks cost in the workshop — tyres, parts, garage, mobil oil, batteries. Written once in the truck ledger, it comes here by itself. · ورکشاپ میں ٹرکوں کا خرچہ — ٹائر، پرزے، گیراج، موبل آئل، بیٹری۔ ٹرک کھاتے میں ایک بار لکھیں، یہاں خود آ جاتا ہے۔</span>}
       />
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -36,22 +36,22 @@ export default function WorkshopOverview({ showFeedback, onNavigate }: { showFee
 
       {err ? (
         <div className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-4 text-sm text-[#991B1B] space-y-2" dir="auto">
-          <div className="font-semibold">The workshop figures could not be loaded · نہیں کھل سکے</div>
+          <div className="font-semibold">The workshop figures could not be loaded · ورکشاپ کے اعداد نہیں کھل سکے</div>
           <div>{err}</div>
           <button type="button" onClick={reload} className="rounded-lg bg-[#24539B] px-3 py-1.5 text-xs font-semibold text-white">Try again · دوبارہ</button>
         </div>
       ) : !data ? (
-        <div className="text-sm text-[#6B7280] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
+        <div className="text-sm text-[#6B7280] flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading… · کھل رہا ہے…</div>
       ) : s.entries === 0 ? (
-        <Card><Empty icon={<Wrench />} title="No workshop expense in these dates" hint="Write a truck expense of the kind Tyre, Parts bill, Garage, Mobil oil or Battery in the truck's ledger — it appears here by itself. · ٹرک کھاتے میں ٹائر، پرزے، گیراج، موبل آئل یا بیٹری کا خرچہ لکھیں۔" /></Card>
+        <Card><Empty icon={<Wrench />} title="No workshop expense in these dates · ان تاریخوں میں ورکشاپ کا کوئی خرچہ نہیں" hint="Write a truck expense of the kind Tyre, Parts bill, Garage, Mobil oil or Battery in the truck's ledger — it appears here by itself. · ٹرک کے کھاتے میں ٹائر، پرزے (Parts bill)، گیراج، موبل آئل یا بیٹری کا خرچہ لکھیں — یہاں خود آ جائے گا۔" /></Card>
       ) : (
         <>
           <KpiStrip
             items={[
               { label: "Workshop cost PKR · خرچہ", value: n0(s.total), sub: s.total >= 1_000_000 ? `${(s.total / 1_000_000).toFixed(2)} M` : undefined },
               { label: "Entries · اندراجات", value: n0(s.entries) },
-              { label: "Trucks · ٹرک", value: n0(s.trucks), sub: `PKR ${n0(s.avgPerTruck)} per truck` },
-              { label: "Needs a look · دیکھیں", value: n0(s.flagged), tone: s.flagged ? "warn" : undefined, onClick: s.flagged ? () => onNavigate?.("workshop", "expenses") : undefined, sub: s.flagged ? "tap to see them" : "nothing odd" },
+              { label: "Trucks · ٹرک", value: n0(s.trucks), sub: `PKR ${n0(s.avgPerTruck)} per truck · فی ٹرک` },
+              { label: "Needs a look · دیکھیں", value: n0(s.flagged), tone: s.flagged ? "warn" : undefined, onClick: s.flagged ? () => onNavigate?.("workshop", "expenses") : undefined, sub: s.flagged ? "tap to see them · دیکھنے کے لیے دبائیں" : "nothing odd · سب ٹھیک" },
             ]}
           />
 
@@ -60,7 +60,7 @@ export default function WorkshopOverview({ showFeedback, onNavigate }: { showFee
               <div key={c.category} className="rounded-xl border border-[#E3E8EF] bg-white p-3">
                 <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#4B5563]"><span className="w-2.5 h-2.5 rounded-full" style={{ background: CAT_COLOR[c.category] }} />{c.en} <span className="text-[#9CA3AF]" dir="rtl">{c.ur}</span></div>
                 <div className="text-[18px] font-semibold tabular-nums mt-1">{n0(c.total)}</div>
-                <div className="text-[11.5px] text-[#6B7280]">{c.count} entr{c.count === 1 ? "y" : "ies"}{s.total ? ` · ${Math.round((c.total / s.total) * 100)}%` : ""}</div>
+                <div className="text-[11.5px] text-[#6B7280]">{c.count} entr{c.count === 1 ? "y" : "ies"} · اندراج{s.total ? ` · ${Math.round((c.total / s.total) * 100)}%` : ""}</div>
               </div>
             ))}
           </div>
@@ -77,7 +77,7 @@ export default function WorkshopOverview({ showFeedback, onNavigate }: { showFee
                 ))}
               </div>
             </Card>
-            <Card title="Trucks that cost the most · سب سے زیادہ خرچہ" actions={onNavigate && <button type="button" onClick={() => onNavigate("workshop", "by_truck")} className="text-[12px] font-semibold text-[#24539B] hover:underline">All trucks →</button>}>
+            <Card title="Trucks that cost the most · سب سے زیادہ خرچہ" actions={onNavigate && <button type="button" onClick={() => onNavigate("workshop", "by_truck")} className="text-[12px] font-semibold text-[#24539B] hover:underline">All trucks · تمام ٹرک →</button>}>
               <div className="space-y-1.5">
                 {data.topTrucks.map((t: any) => (
                   <div key={t.truck} className="flex items-center gap-2 text-[12px]">
@@ -98,8 +98,8 @@ export default function WorkshopOverview({ showFeedback, onNavigate }: { showFee
                     <b className="w-20">{r.truck}</b>
                     <span className="tabular-nums text-[#6B7280] w-20">{dmy(r.date)}</span>
                     <span className="tabular-nums w-24">{r.label} · {n0(r.paid)}</span>
-                    <span className="flex-1 min-w-[220px] text-[#92400E]" dir="auto">{r.flags.filter((f: any) => f.level === "amber").map((f: any) => f.text).join(" · ")}</span>
-                    {onNavigate && <button type="button" onClick={() => onNavigate("khata", "truck_ledgers", { ledgerId: r.ledgerId, entryId: r.id })} className="inline-flex items-center gap-1 text-[#24539B] hover:underline"><BookOpen className="w-3.5 h-3.5" /> ledger</button>}
+                    <span className="flex-1 min-w-[220px] text-[#92400E]" dir="auto">{r.flags.filter((f: any) => f.level === "amber").map((f: any) => <span key={f.code} className="block">{f.text}{f.textUr ? <span className="block mt-0.5" dir="rtl">{f.textUr}</span> : null}</span>)}</span>
+                    {onNavigate && <button type="button" onClick={() => onNavigate("khata", "truck_ledgers", { ledgerId: r.ledgerId, entryId: r.id })} className="inline-flex items-center gap-1 text-[#24539B] hover:underline"><BookOpen className="w-3.5 h-3.5" /> ledger · کھاتہ</button>}
                   </li>
                 ))}
               </ul>

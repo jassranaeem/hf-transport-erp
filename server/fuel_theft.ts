@@ -34,6 +34,19 @@ export const FLAG_TITLE: Record<string, string> = {
   FUEL_WITHOUT_TRIP: "No trip for this fill",
 };
 
+export const FLAG_TITLE_UR: Record<string, string> = {
+  FUEL_OVER_BENCHMARK: "فاصلے سے زیادہ ڈیزل",
+  IMPLAUSIBLE_LOW_KMPL: "فی لیٹر بہت کم کلومیٹر",
+  IMPLAUSIBLE_HIGH_KMPL: "فی لیٹر بہت زیادہ کلومیٹر (غلط ٹرک؟)",
+  TANK_OVER_CAPACITY: "ٹینک سے زیادہ ڈیزل",
+  RAPID_REFILL: "چند گھنٹوں میں دوبارہ فل",
+  ODOMETER_ROLLBACK: "اوڈو میٹر پیچھے گیا",
+  ODOMETER_JUMP: "اوڈو میٹر کی چھلانگ",
+  NIGHT_REFILL: "رات کو فل",
+  FUEL_WITHOUT_TRIP: "اس فل کی کوئی ٹرپ نہیں",
+};
+type Ev = { kind: "fill" | "gps" | "math" | "pattern" | "flag"; title: string; titleUr: string; text: string; textUr: string };
+
 export async function buildTheftCases(days: number) {
   const from = new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
   const audit: any = await runIntegrityAudit({ from });
@@ -100,51 +113,86 @@ export async function buildTheftCases(days: number) {
       const over = a.overdrawLitresForLeg != null && a.overdrawLitresForLeg > 0 ? a.overdrawLitresForLeg : 0;
       const overValue = Math.round(over * rate);
 
-      // the evidence, in the order a person would check it
-      const ev: Array<{ kind: "fill" | "gps" | "math" | "pattern" | "flag"; title: string; text: string }> = [];
+      // the evidence, in the order a person would check it — every line in English and in Urdu
+      const ev: Ev[] = [];
+      const dd = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
       ev.push({
         kind: "fill",
         title: "The fill",
-        text: `${r.truck} took ${r.estimated ? "about " : ""}${n1(litres)} L for PKR ${n0(r.total)} on ${r.ts.slice(8, 10)}.${r.ts.slice(5, 7)}.${r.ts.slice(0, 4)}` +
+        titleUr: "یہ فل",
+        text: `${r.truck} took ${r.estimated ? "about " : ""}${n1(litres)} L for PKR ${n0(r.total)} on ${dd(r.ts)}` +
           `${r.slip ? `, slip ${r.slip}` : ""}${r.driver ? `, driver ${r.driver}` : ", no driver recorded"}${r.trip ? `, trip ${r.trip}` : ", no trip"}.` +
           `${r.estimated ? " The entry does not state the litres, so they are worked out from the amount at the diesel price of that day." : ""}` +
           `${r.ledger_description ? ` Written in the truck ledger as: “${String(r.ledger_description).slice(0, 140)}”.` : ""}`,
+        textUr: `${r.truck} نے ${dd(r.ts)} کو ${n0(r.total)} روپے میں ${r.estimated ? "تقریباً " : ""}${n1(litres)} لیٹر ڈیزل لیا` +
+          `${r.slip ? `، سلپ ${r.slip}` : ""}${r.driver ? `، ڈرائیور ${r.driver}` : "، ڈرائیور درج نہیں"}${r.trip ? `، ٹرپ ${r.trip}` : "، کوئی ٹرپ نہیں"}۔` +
+          `${r.estimated ? " اندراج میں لیٹر نہیں لکھے، اس لیے لیٹر اس دن کے ڈیزل ریٹ سے رقم کو تقسیم کر کے نکالے گئے ہیں۔" : ""}` +
+          `${r.ledger_description ? ` ٹرک کھاتے میں یوں لکھا ہے: “${String(r.ledger_description).slice(0, 140)}”۔` : ""}`,
       });
       if (a.legKm != null && next) {
+        const lowMove = a.legKm < 20 && litres > 100;
+        const fewFixes = gpsPoints != null && gpsPoints < 5;
         ev.push({
           kind: "gps",
           title: "What the GPS saw",
-          text: `Between this fill and the next one (${next.ts.slice(8, 10)}.${next.ts.slice(5, 7)}.${next.ts.slice(0, 4)}, ${n1(Number(next.litres))} L) the truck drove ${n1(a.legKm)} km` +
+          titleUr: "جی پی ایس نے کیا دیکھا",
+          text: `Between this fill and the next one (${dd(next.ts)}, ${n1(Number(next.litres))} L) the truck drove ${n1(a.legKm)} km` +
             `${gpsPoints != null ? ` — measured from ${gpsPoints} GPS fix${gpsPoints === 1 ? "" : "es"}` : ""}.` +
-            `${a.legKm < 20 && litres > 100 ? " The truck hardly moved, yet a full tank was bought." : ""}` +
-            `${gpsPoints != null && gpsPoints < 5 ? " (Few GPS fixes: the real distance may be longer — check the truck's trail before concluding.)" : ""}`,
+            `${lowMove ? " The truck hardly moved, yet a full tank was bought." : ""}` +
+            `${fewFixes ? " (Few GPS fixes: the real distance may be longer — check the truck's trail before concluding.)" : ""}`,
+          textUr: `اس فل اور اگلی فل (${dd(next.ts)}، ${n1(Number(next.litres))} لیٹر) کے درمیان ٹرک نے ${n1(a.legKm)} کلومیٹر سفر کیا` +
+            `${gpsPoints != null ? ` — یہ ${gpsPoints} جی پی ایس پوائنٹس سے ناپا گیا` : ""}۔` +
+            `${lowMove ? " ٹرک ہلا تک نہیں، پھر بھی پورا ٹینک خریدا گیا۔" : ""}` +
+            `${fewFixes ? " (جی پی ایس پوائنٹس کم ہیں: اصل فاصلہ زیادہ ہو سکتا ہے — نتیجہ نکالنے سے پہلے ٹرک کی ٹریل دیکھ لیں۔)" : ""}`,
         });
       } else if (!next) {
-        ev.push({ kind: "gps", title: "What the GPS saw", text: "This is the truck's latest fill, so there is no next fill yet to measure the distance against." });
+        ev.push({
+          kind: "gps",
+          title: "What the GPS saw",
+          titleUr: "جی پی ایس نے کیا دیکھا",
+          text: "This is the truck's latest fill, so there is no next fill yet to measure the distance against.",
+          textUr: "یہ ٹرک کی تازہ ترین فل ہے، اس لیے فاصلہ ناپنے کے لیے ابھی اگلی فل موجود نہیں۔",
+        });
       }
       if (a.legKm != null && a.expectedLitresForLeg != null) {
         ev.push({
           kind: "math",
           title: "The sum",
+          titleUr: "حساب",
           text: `${n1(a.legKm)} km ÷ ${expKmpl} km per litre = ${a.expectedLitresForLeg} L needed. Drawn ${n1(litres)} L. ` +
             `${over > 0 ? `${n1(litres)} − ${a.expectedLitresForLeg} = ${over} L more than the road needed (≈ PKR ${n0(overValue)} at Rs ${n0(rate)}/L). Allowed margin is ${tol}%.` : "Within the allowed margin."} ` +
             `Result on this leg: ${a.legKmpl} km per litre.`,
+          textUr: `${n1(a.legKm)} کلومیٹر ÷ ${expKmpl} کلومیٹر فی لیٹر = ${a.expectedLitresForLeg} لیٹر درکار۔ ڈلوائے ${n1(litres)} لیٹر۔ ` +
+            `${over > 0 ? `${n1(litres)} − ${a.expectedLitresForLeg} = ${over} لیٹر سڑک کی ضرورت سے زیادہ (تقریباً ${n0(overValue)} روپے، ${n0(rate)} روپے فی لیٹر کے حساب سے)۔ اجازت شدہ گنجائش ${tol}٪ ہے۔` : "اجازت شدہ گنجائش کے اندر ہے۔"} ` +
+            `اس سفر کا نتیجہ: ${a.legKmpl} کلومیٹر فی لیٹر۔`,
         });
       }
       for (const f of flags) {
         if ((SEV[f.severity] || 0) < 2) continue;
-        ev.push({ kind: "flag", title: FLAG_TITLE[f.code] || f.code, text: f.detail });
+        ev.push({ kind: "flag", title: FLAG_TITLE[f.code] || f.code, titleUr: FLAG_TITLE_UR[f.code] || "", text: f.detail, textUr: (f as any).detailUr || "" });
       }
       if (prev) {
         const hrs = (new Date(r.ts).getTime() - new Date(prev.ts).getTime()) / 36e5;
-        if (hrs < 48) ev.push({ kind: "pattern", title: "The fill before", text: `${prev.ts.slice(8, 10)}.${prev.ts.slice(5, 7)}.${prev.ts.slice(0, 4)}: ${n1(Number(prev.litres))} L, ${hrs < 1 ? "less than an hour" : `${n1(hrs)} h`} earlier.` });
+        if (hrs < 48) {
+          const gapEn = hrs < 1 ? "less than an hour" : `${n1(hrs)} h`;
+          const gapUr = hrs < 1 ? "ایک گھنٹے سے بھی کم" : `${n1(hrs)} گھنٹے`;
+          ev.push({
+            kind: "pattern",
+            title: "The fill before",
+            titleUr: "اس سے پہلے کی فل",
+            text: `${dd(prev.ts)}: ${n1(Number(prev.litres))} L, ${gapEn} earlier.`,
+            textUr: `${dd(prev.ts)}: ${n1(Number(prev.litres))} لیٹر، ${gapUr} پہلے۔`,
+          });
+        }
       }
       const sameTruck = flaggedPerTruck.get(vid) || 0;
       if (tAgg && tAgg.distanceKm > 0) {
         ev.push({
           kind: "pattern",
           title: `${r.truck} over the last ${days} days`,
+          titleUr: `${r.truck} — پچھلے ${days} دن`,
           text: `${tAgg.fills} fills, ${n0(tAgg.litresDrawn)} L drawn against ${n0(tAgg.distanceKm)} km driven = ${tAgg.impliedKmPerLitre} km per litre (the road needed ${n0(tAgg.expectedLitres)} L, ${tAgg.overdrawLitres > 0 ? `${n0(tAgg.overdrawLitres)} L more was drawn` : "no more was drawn"}). ${sameTruck} fill${sameTruck === 1 ? "" : "s"} of this truck ${sameTruck === 1 ? "is" : "are"} flagged.`,
+          textUr: `${tAgg.fills} فل، ${n0(tAgg.distanceKm)} کلومیٹر کے مقابلے میں ${n0(tAgg.litresDrawn)} لیٹر ڈیزل = ${tAgg.impliedKmPerLitre} کلومیٹر فی لیٹر (سڑک کو ${n0(tAgg.expectedLitres)} لیٹر چاہیے تھے، ${tAgg.overdrawLitres > 0 ? `${n0(tAgg.overdrawLitres)} لیٹر زیادہ لیا گیا` : "زیادہ نہیں لیا گیا"})۔ اس ٹرک کی ${sameTruck} فل مشکوک ہیں۔`,
         });
       }
       if (dAgg && r.driver_id) {
@@ -152,7 +200,9 @@ export async function buildTheftCases(days: number) {
         ev.push({
           kind: "pattern",
           title: `${r.driver} over the last ${days} days`,
+          titleUr: `${r.driver} — پچھلے ${days} دن`,
           text: `${dAgg.fills} fills, ${n0(dAgg.litresDrawn)} L drawn for ${n0(dAgg.distanceKm)} km (${dAgg.impliedKmPerLitre ?? "—"} km per litre); ${sameDriver} flagged fill${sameDriver === 1 ? "" : "s"}.`,
+          textUr: `${dAgg.fills} فل، ${n0(dAgg.distanceKm)} کلومیٹر کے لیے ${n0(dAgg.litresDrawn)} لیٹر (${dAgg.impliedKmPerLitre ?? "—"} کلومیٹر فی لیٹر)؛ ${sameDriver} فل مشکوک۔`,
         });
       }
 
@@ -190,7 +240,7 @@ export async function buildTheftCases(days: number) {
         overLitres: over,
         overValue,
         gpsPoints,
-        flags: flags.map((f) => ({ ...f, title: FLAG_TITLE[f.code] || f.code })),
+        flags: flags.map((f) => ({ ...f, title: FLAG_TITLE[f.code] || f.code, titleUr: FLAG_TITLE_UR[f.code] || "" })),
         evidence: ev,
       });
     }

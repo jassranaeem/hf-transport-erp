@@ -43,7 +43,7 @@ export function useWorkshop<T = any>(path: string, range: string, showFeedback: 
     enterpriseFetch(`/api/workshop${path}?${qs}`, { signal: ac.signal })
       .then(setData)
       .catch((e) => {
-        const m = e?.name === "AbortError" ? "This is taking too long — the server may be busy. Try again in a minute." : e.message;
+        const m = e?.name === "AbortError" ? "This is taking too long — the server may be busy. Try again in a minute. · بہت دیر لگ رہی ہے — ایک منٹ بعد دوبارہ کوشش کریں۔" : e.message;
         setErr(m);
         feedback.current("error", m);
       })
