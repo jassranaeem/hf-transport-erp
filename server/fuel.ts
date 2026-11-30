@@ -1224,9 +1224,9 @@ router.post("/theft-detection/resolve/:id", requireAuth, async (req: AuthRequest
 //   tolerance       % over expected that is still "ok"  (default 12)
 //   raise           "1" => also write fuel_alerts rows for HIGH/CRITICAL items
 // ---------------------------------------------------------
-router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Response) => {
-  try {
-    const q = req.query as Record<string, string>;
+/** The audit as a function: the route below, the truck-ledger pick-up and the schedule all use it. */
+export async function runIntegrityAudit(q: Record<string, string>, userId?: number | null) {
+  {
     const from = q.from ? new Date(q.from) : null;
     const to = q.to ? new Date(q.to) : null;
     const EXPECTED_KMPL = Math.max(0.5, parseFloat(q.kmpl || "3.5"));
@@ -1251,6 +1251,8 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
         odometer: schema.fuelTransactions.odometer,
         paymentType: schema.fuelTransactions.paymentType,
         date: schema.fuelTransactions.transactionDate,
+        ledgerEntryId: schema.fuelTransactions.ledgerEntryId,
+        estimated: schema.fuelTransactions.litresEstimated,
         vehicleNumber: schema.vehicles.vehicleNumber,
         driverName: schema.drivers.driverName,
       })
@@ -1310,6 +1312,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
       flags: Flag[];
     }> = [];
 
+    const fillDetails: Array<{ transactionId: number; legKm: number | null; legKmpl: number | null; expectedLitresForLeg: number | null; overdrawLitresForLeg: number | null; flags: Flag[] }> = [];
     const driverAgg = new Map<
       number,
       { driverId: number; driverName: string; fills: number; litres: number; litresInTank: number; spend: number; distanceKm: number; expectedLitres: number; flagged: number; critical: number }
@@ -1351,11 +1354,11 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
             flags.push({
               code: "FUEL_OVER_BENCHMARK",
               severity: pct > 60 ? "Critical" : pct > 30 ? "High" : "Medium",
-              detail: `Drew ${litres} L but the ${legKm} km driven before the next fill only justifies ~${expectedLitresForLeg} L (+${pct}% / ${overdrawLitresForLeg} L over).`,
+              detail: `${f.estimated ? `Paid PKR ${Number(f.total || 0).toLocaleString()} (≈${litres} L at the going rate — the entry does not say the litres)` : `Drew ${litres} L`} but the ${legKm} km driven before the next fill only justifies ~${expectedLitresForLeg} L (+${pct}% / ${overdrawLitresForLeg} L over).`,
             });
           }
           if (legKmpl < 2.0) {
-            flags.push({ code: "IMPLAUSIBLE_LOW_KMPL", severity: "High", detail: `Only ${legKmpl} km per litre on this leg — well below what a loaded truck can burn; likely siphoning.` });
+            flags.push({ code: "IMPLAUSIBLE_LOW_KMPL", severity: "High", detail: `Only ${legKmpl} km per litre on this leg${f.estimated ? " (litres worked out from the amount)" : ""} — well below what a loaded truck can burn; likely siphoning.` });
           }
           if (legKmpl > 7.0) {
             flags.push({ code: "IMPLAUSIBLE_HIGH_KMPL", severity: "Medium", detail: `${legKmpl} km per litre on this leg — fill may be logged against the wrong vehicle, or the odometer was over-stated.` });
@@ -1363,7 +1366,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
         }
 
         // tank over-capacity
-        if (litres > TANK) {
+        if (litres > TANK && !f.estimated) {
           flags.push({ code: "TANK_OVER_CAPACITY", severity: "High", detail: `Single fill of ${litres} L exceeds the ${TANK} L tank capacity.` });
         }
 
@@ -1376,14 +1379,14 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
           } else if (d > 3000 && hrs < 24) {
             flags.push({ code: "ODOMETER_JUMP", severity: "High", detail: `Odometer jumped ${d} km in ${hrs.toFixed(1)} h — physically implausible.` });
           }
-          if (hrs < 3 && prev.vehicleId === f.vehicleId) {
+          if (hrs < 3 && prev.vehicleId === f.vehicleId && !f.ledgerEntryId && !prev.ledgerEntryId) {
             flags.push({ code: "RAPID_REFILL", severity: "High", detail: `Refuelled again only ${hrs.toFixed(1)} h after the previous fill — possible card abuse or siphoning.` });
           }
         }
 
         // night refill
         const hr = new Date(f.date).getHours();
-        if (hr >= 22 || hr < 5) {
+        if (!f.ledgerEntryId && (hr >= 22 || hr < 5)) {
           flags.push({ code: "NIGHT_REFILL", severity: "Low", detail: `Fill booked at ${String(hr).padStart(2, "0")}:00 — outside normal fuelling hours.` });
         }
 
@@ -1397,7 +1400,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
             const x = new Date(f.date).getTime();
             return x >= s && x <= e;
           });
-          if (!covering) {
+          if (!covering && vt.length > 0) {
             flags.push({ code: "FUEL_WITHOUT_TRIP", severity: "Medium", detail: `Fuel drawn with no linked trip and no active trip for ${f.vehicleNumber} around this date.` });
           }
         }
@@ -1439,6 +1442,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
           vehicleAgg.set(vehicleId, a);
         }
 
+        fillDetails.push({ transactionId: f.id, legKm, legKmpl, expectedLitresForLeg, overdrawLitresForLeg, flags });
         if (flags.length) {
           txnFindings.push({
             transactionId: f.id,
@@ -1517,6 +1521,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
       for (const tf of txnFindings) {
         const worst = tf.flags.reduce((m, x) => (sevRank(x.severity) > sevRank(m.severity) ? x : m), tf.flags[0]);
         if (sevRank(worst.severity) < sevRank("High")) continue;
+        if (new Date(tf.date).getTime() < Date.now() - 60 * 86400_000) continue; // older than 60 days: in the Fuel Log, not in the alerts
         const [exists] = await db
           .select({ id: schema.fuelAlerts.id })
           .from(schema.fuelAlerts)
@@ -1530,7 +1535,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
           transactionId: tf.transactionId,
           severity: worst.severity,
           description: `[${tf.transactionNumber}] ${worst.detail}`,
-          createdBy: req.user?.id,
+          createdBy: userId,
         });
         raised++;
       }
@@ -1544,7 +1549,7 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
     }
 
     const totalOverdrawLitres = drivers.reduce((s, d) => s + Math.max(0, d.overdrawLitres), 0);
-    res.json({
+    return {
       params: {
         from: from?.toISOString() || null,
         to: to?.toISOString() || null,
@@ -1565,7 +1570,14 @@ router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Respon
       drivers,
       vehicles,
       flaggedTransactions: txnFindings.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
-    });
+      fills: fillDetails,
+    };
+  }
+}
+
+router.get("/integrity-audit", requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    res.json(await runIntegrityAudit(req.query as Record<string, string>, req.user?.id));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

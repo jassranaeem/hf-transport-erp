@@ -1644,6 +1644,8 @@ export const fuelTransactions = pgTable("fuel_transactions", {
   bankAccountId: integer("bank_account_id").references(() => bankAccounts.id),
   receiptUrl: text("receipt_url"),
   geoCoordinates: text("geo_coordinates"),
+  ledgerEntryId: integer("ledger_entry_id"), // set when it was picked up from a Diesel row of the truck ledger
+  litresEstimated: boolean("litres_estimated").default(false).notNull(), // litres worked out from the amount
 
   // Standard enterprise auditing columns
   createdAt: timestamp("created_at").defaultNow().notNull(),

@@ -15,6 +15,7 @@ import hrRouter from "./server/hr.ts";
 import geminiRouter from "./server/gemini.ts";
 import maintenanceRouter from "./server/maintenance.ts";
 import fuelRouter from "./server/fuel.ts";
+import fuelLogRouter from "./server/fuel_log.ts";
 import partnershipsRouter from "./server/partnerships.ts";
 import ledgersRouter from "./server/ledgers.ts";
 import partiesRouter from "./server/parties.ts";
@@ -112,6 +113,7 @@ async function startServer() {
   app.use("/api/gemini", requireAuth, requireApproved, geminiRouter);
   app.use("/api/maintenance", requireAuth, requireApproved, maintenanceRouter);
   app.use("/api/fuel", requireAuth, requireApproved, fuelRouter);
+  app.use("/api/fuel-log", requireAuth, requireApproved, fuelLogRouter);
   app.use("/api/partnerships", requireAuth, requireApproved, partnershipsRouter);
   app.use("/api/ledgers", requireAuth, requireApproved, ledgersRouter);
   app.use("/api/parties", requireAuth, requireApproved, partiesRouter);

@@ -190,9 +190,11 @@ export const WORKBOOKS: WorkbookDef[] = [
     // Master data (stations/vendors/cards/tanks) first, then day-to-day
     // transactions, then budgets and the two analysis/audit views last.
     sheets: [
+      // diesel written in the truck ledger shows up here by itself, with trip, driver, GPS distance and the red checks
+      c("fuel_log", "Fuel Log · فیول لاگ", "FuelLog", "fuel"),
       c("overview", "Overview", "FuelIntelligence", "fuel"),
-      // the entry form: pick the truck and its trip, driver, odometer (from the GPS) and position fill themselves
-      c("fuel_entry", "Fuel Entry · فیول انٹری", "FuelEntry", "fuel"),
+      // only for fuel that is in no ledger: pick the truck and its trip, driver, odometer (from the GPS) and position fill themselves
+      c("fuel_entry", "Add Fuel by hand · ہاتھ سے", "FuelEntry", "fuel"),
       e("fuel_stations", "Stations", "fuel_stations", "fuel"),
       e("fuel_vendors", "Vendors", "fuel_vendors", "fuel"),
       e("fuel_cards", "Cards", "fuel_cards", "fuel"),

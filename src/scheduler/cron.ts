@@ -44,6 +44,19 @@ export class CronScheduler {
       }
     });
 
+    // Fuel: pick up any diesel of the truck ledgers, then audit the fills against the GPS distances (red alerts)
+    cron.schedule("20 */3 * * *", async () => {
+      try {
+        const { syncFuelFromLedgers } = await import("../../server/fuel_sync.ts");
+        const { runIntegrityAudit } = await import("../../server/fuel.ts");
+        const r = await syncFuelFromLedgers();
+        const a = await runIntegrityAudit({ raise: "1" });
+        console.log(`[CRON] Fuel: ${r.created} picked up, ${r.updated} updated, ${r.removed} retired; ${a.summary?.flaggedTransactions ?? 0} flagged, ${a.params?.alertsRaised ?? 0} alert(s) raised`);
+      } catch (err: any) {
+        await LoggerService.logError(`Fuel pick-up / audit failed: ${err.message}`, { severity: "medium", requestPath: "cron://fuel" });
+      }
+    });
+
     // 2. Weekly Report (Runs every Sunday at midnight)
     cron.schedule("0 0 * * 0", async () => {
       console.log("[CRON] Running scheduled Weekly Report");

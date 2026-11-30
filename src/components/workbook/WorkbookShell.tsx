@@ -64,6 +64,7 @@ import SystemReset from "../fleet/SystemReset.tsx";
 import FinanceDashboard from "../fleet/FinanceDashboard.tsx";
 import HRMSDashboard from "../fleet/HRMSDashboard.tsx";
 import FuelIntelligence from "../fleet/FuelIntelligence.tsx";
+import FuelLog from "../fleet/FuelLog.tsx";
 import FleetMaintenance from "../fleet/FleetMaintenance.tsx";
 import CustomerPortal from "../fleet/CustomerPortal.tsx";
 import VendorPortal from "../fleet/VendorPortal.tsx";
@@ -302,6 +303,8 @@ export default function WorkbookShell({
         return <HRMSDashboard dbUser={dbUser} showFeedback={showFeedback} />;
       case "FuelIntelligence":
         return <FuelIntelligence showFeedback={showFeedback} />;
+      case "FuelLog":
+        return <FuelLog showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "FuelEntry":
         return <FuelIntelligence showFeedback={showFeedback} initialTab="transactions" />;
       case "FleetMaintenance":
