@@ -57,7 +57,7 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
         and regexp_replace(upper(v.vehicle_number), '[^A-Z0-9]', '', 'g') = regexp_replace(upper(l.registration), '[^A-Z0-9]', '', 'g') order by v.id limit 1)) as vehicle_id
     from truck_ledger_entries e join truck_ledgers l on l.id = e.ledger_id
     where e.category = 'Diesel' and e.paid > 0 and not e.is_deleted and not l.is_deleted and e.entry_date is not null ${scope}`);
-  const mirrored = await rowsOf(sql`select f.id, f.ledger_entry_id, f.vehicle_id, f.trip_id, f.driver_id, f.litres::float as litres, f.total, f.litres_estimated, f.is_deleted, f.payment_type,
+  const mirrored = await rowsOf(sql`select f.id, f.ledger_entry_id, f.vehicle_id, f.trip_id, f.driver_id, f.litres::float as litres, f.total, f.litres_estimated, f.is_deleted, f.payment_type, f.hand_edited, f.hand_removed,
       to_char(f.transaction_date, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as ts
     from fuel_transactions f where f.ledger_entry_id is not null
     ${ledgerId ? sql`and f.ledger_entry_id in (select id from truck_ledger_entries where ledger_id = ${ledgerId})` : sql``}`);
@@ -67,7 +67,7 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
   // a diesel row that is gone (deleted, no longer Diesel, amount cleared) retires its fuel entry — and any alert about it
   const live = new Set(diesel.map((d) => Number(d.id)));
   for (const m of mirrored) {
-    if (!m.is_deleted && !live.has(Number(m.ledger_entry_id))) {
+    if (!m.is_deleted && !m.hand_removed && !live.has(Number(m.ledger_entry_id))) {
       await db.execute(sql`update fuel_transactions set is_deleted = true, deleted_at = now(), updated_at = now() where id = ${Number(m.id)}`);
       await db.execute(sql`update fuel_alerts set resolved = true, resolved_at = now() where transaction_id = ${Number(m.id)} and not resolved`);
       out.removed++;
@@ -112,6 +112,16 @@ export async function syncFuelFromLedgers(opts: { ledgerId?: number } = {}): Pro
     const payment = /online|bank|cheque|transfer/i.test(String(d.method || "")) ? "Bank" : "Cash";
 
     if (m) {
+      // a person removed it: it stays removed. A person corrected it: their litres / driver / trip stay — only the money follows the ledger
+      if (m.hand_removed) continue;
+      if (m.hand_edited) {
+        if (Number(m.total) !== paid) {
+          const keep = Number(m.litres) > 0 ? Number(m.litres) : litres;
+          await db.execute(sql`update fuel_transactions set subtotal = ${paid}, total = ${paid}, rate = ${String(Math.round((paid / keep) * 100) / 100)}, updated_at = now() where id = ${Number(m.id)}`);
+          out.updated++;
+        }
+        continue;
+      }
       const changed =
         Number(m.vehicle_id) !== vid || (m.trip_id ? Number(m.trip_id) : null) !== tripId || (m.driver_id ? Number(m.driver_id) : null) !== driverId ||
         Number(m.total) !== paid || Math.abs(Number(m.litres) - litres) > 0.005 || !!m.litres_estimated !== estimated || String(m.ts) !== String(d.ts) || String(m.payment_type) !== payment || !!m.is_deleted;

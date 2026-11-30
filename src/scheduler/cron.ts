@@ -49,6 +49,10 @@ export class CronScheduler {
       try {
         const { syncFuelFromLedgers, auditFrom } = await import("../../server/fuel_sync.ts");
         const { runIntegrityAudit } = await import("../../server/fuel.ts");
+        // the diesel price looks itself up (a new price re-works the litres that were worked out from an amount)
+        const { refreshDieselPrice } = await import("../../server/fuel_price.ts");
+        const price = await refreshDieselPrice();
+        if (price.changed) console.log(`[CRON] Fuel: new diesel price Rs ${price.rate} (${price.source})`);
         const r = await syncFuelFromLedgers();
         const a = await runIntegrityAudit({ raise: "1", from: auditFrom() });
         console.log(`[CRON] Fuel: ${r.created} picked up, ${r.updated} updated, ${r.removed} retired; ${a.summary?.flaggedTransactions ?? 0} flagged, ${a.params?.alertsRaised ?? 0} alert(s) raised`);

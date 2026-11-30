@@ -1646,6 +1646,9 @@ export const fuelTransactions = pgTable("fuel_transactions", {
   geoCoordinates: text("geo_coordinates"),
   ledgerEntryId: integer("ledger_entry_id"), // set when it was picked up from a Diesel row of the truck ledger
   litresEstimated: boolean("litres_estimated").default(false).notNull(), // litres worked out from the amount
+  handEdited: boolean("hand_edited").default(false).notNull(), // a person corrected it: the ledger pick-up leaves it alone
+  handRemoved: boolean("hand_removed").default(false).notNull(), // a person removed it: the ledger pick-up does not bring it back
+  notes: text("notes"),
 
   // Standard enterprise auditing columns
   createdAt: timestamp("created_at").defaultNow().notNull(),

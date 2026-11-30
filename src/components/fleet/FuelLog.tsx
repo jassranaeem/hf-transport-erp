@@ -14,6 +14,7 @@ import { Btn, Card, Empty, KpiStrip, PageHeader, inputCls } from "../ui/kit.tsx"
 type Feedback = (type: "success" | "error", message: string) => void;
 const n0 = (v: number) => Math.round(v || 0).toLocaleString("en-US");
 const dmy = (iso: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "");
+const localDmy = (v: string) => { const d = new Date(v); return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`; };
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
 const CODE_LABEL: Record<string, [string, string]> = {
@@ -124,14 +125,14 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
   return (
     <div className="p-3 space-y-3">
       <PageHeader
-        title="Fuel Log"
-        urdu="فیول لاگ"
+        title="Fuel Overview"
+        urdu="فیول کا جائزہ"
         icon={<Droplet />}
-        subtitle={<span dir="auto">Diesel written in the Truck Ledger, Cash Book or Trip Desk shows up here by itself — with its trip, driver and the GPS distance. <b className="text-[#B91C1C]">Red</b> = the fuel does not match the distance driven. · ڈیزل ٹرک کھاتے میں لکھیں، یہاں خود آ جاتا ہے؛ <b className="text-[#B91C1C]">سرخ</b> = فاصلے سے زیادہ ڈیزل۔</span>}
+        subtitle={<span dir="auto">Every refuelling, with its truck, driver, trip, the GPS distance and the check. Diesel written once in the Truck Ledger, Cash Book or Trip Desk comes here by itself. <b className="text-[#B91C1C]">Red</b> = the fuel does not match the distance driven. · ڈیزل ایک بار لکھیں، یہاں خود آ جاتا ہے؛ <b className="text-[#B91C1C]">سرخ</b> = فاصلے سے زیادہ ڈیزل۔</span>}
         actions={
           <>
             <Btn onClick={() => load(true)} disabled={loading} icon={loading ? <Loader2 className="animate-spin" /> : <RefreshCw />} title="Pick up any new diesel from the truck ledgers and check it against the GPS now · ابھی اٹھائیں اور جانچیں">Pick up &amp; check now</Btn>
-            {onNavigate && <Btn onClick={() => onNavigate("fuel", "fuel_entry")} icon={<Plus />} title="Only for fuel that is in no ledger">Add by hand</Btn>}
+            {onNavigate && <Btn onClick={() => onNavigate("fuel", "fuel_transactions")} icon={<Plus />} title="Add, correct or remove an entry">Add / correct entries</Btn>}
           </>
         }
       />
@@ -146,12 +147,15 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
         ]}
       />
 
-      {data?.price && (
-        <div className="text-[12px] text-[#4B5563]" dir="auto">
-          Diesel price used where a row does not say its litres: <b>Rs {data.price.rate}</b> per litre{data.price.from && data.price.from > "2020-01-01" ? ` (from ${dmy(data.price.from)})` : ""}.{" "}
-          {onNavigate && <button type="button" onClick={() => onNavigate("fuel", "fuel_prices")} className="font-semibold text-[#24539B] hover:underline">Change it · بدلیں</button>}
+      <details className="rounded-xl border border-[#C9D7EC] bg-[#F5F9FF] px-4 py-2.5 text-[12.5px] text-[#1E3A8A]">
+        <summary className="cursor-pointer font-semibold" dir="auto">How this is worked out · حساب کیسے لگتا ہے {data?.price ? <span className="font-normal text-[#4B5563]">— diesel today: Rs {data.price.rate} per litre</span> : null}</summary>
+        <div className="mt-2 space-y-1.5" dir="auto">
+          <p><b>Diesel price.</b> The system looks up the diesel price (High Speed Diesel, as notified by OGRA) by itself and keeps it with the date it started{data?.price ? <> — now <b>Rs {data.price.rate}</b> per litre{data.price.from && data.price.from > "2020-01-01" ? ` since ${dmy(data.price.from)}` : ""}</> : null}. Nobody types it. Where an entry does not say its litres, they are worked out as <b>amount ÷ the price of that day</b> and shown with “≈”. Litres written in the description (“1000 litres”) are used only when they agree with the money.</p>
+          <p><b>Truck, trip, driver.</b> From the ledger's truck; the trip it falls in (or that it was typed through); the driver of that trip, else the one assigned to the truck.</p>
+          <p><b>Distance.</b> The truck's GPS trail between this fill and the next fill of the same truck.</p>
+          <p><b>The check.</b> Litres the road needed = km ÷ {data?.params?.expectedKmPerLitre ?? 3.5} km per litre. If the diesel drawn is more than that (plus {data?.params?.tolerancePercent ?? 12}%), the fill is <b className="text-[#B91C1C]">red</b> or amber; also a fill of more than the tank holds, a refill within hours, an odometer that goes backwards. The proof for each case is in <b>Theft &amp; Security Alerts</b>.</p>
         </div>
-      )}
+      </details>
       {data?.truncated && <div className="text-[12px] text-[#92400E]">Only the latest 3,000 fills are listed — choose fewer dates. · صرف تازہ ترین ۳۰۰۰ فل دکھائی گئی ہیں۔</div>}
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -190,7 +194,10 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
                   <th className="text-left px-2">Driver · ڈرائیور</th>
                   <th className="text-left px-2">Trip · ٹرپ</th>
                   <th className="text-right px-2">Litres · لیٹر</th>
+                  <th className="text-right px-2">Rate</th>
                   <th className="text-right px-2">Amount · رقم</th>
+                  <th className="text-left px-2">Paid by</th>
+                  <th className="text-left px-2">Slip</th>
                   <th className="text-right px-2" title="GPS distance from this fill until the next fill of this truck">km to next fill</th>
                   <th className="text-right px-2">km / L</th>
                   <th className="text-left px-2">Check · جانچ</th>
@@ -204,12 +211,15 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
                     <React.Fragment key={r.id}>
                       <tr onClick={() => setOpen(isOpen ? null : r.id)} className={`border-t border-[#F1F4F9] cursor-pointer hover:brightness-95 ${tone}`}>
                         <td className="pl-2 text-[#9CA3AF]">{isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</td>
-                        <td className="px-2 py-1.5 whitespace-nowrap tabular-nums">{dmy(r.date)}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap tabular-nums">{r.source === "truck_ledger" ? dmy(r.date) : localDmy(r.date)}</td>
                         <td className="px-2 font-semibold whitespace-nowrap">{r.vehicle || "—"}</td>
                         <td className="px-2" dir="auto">{r.driver || <span className="text-[#9CA3AF]">—</span>}</td>
                         <td className="px-2 whitespace-nowrap">{r.trip || <span className="text-[#9CA3AF]">—</span>}</td>
                         <td className="px-2 text-right tabular-nums">{r.litresEstimated ? <span title="worked out from the amount — the entry does not say the litres">≈ </span> : ""}{n0(r.litres)}</td>
-                        <td className="px-2 text-right tabular-nums">{n0(r.total)}</td>
+                        <td className="px-2 text-right tabular-nums text-[#4B5563]">{n0(r.rate)}</td>
+                        <td className="px-2 text-right tabular-nums font-semibold">{n0(r.total)}</td>
+                        <td className="px-2">{r.payment === "Bank" ? "Bank" : "Cash"}</td>
+                        <td className="px-2 whitespace-nowrap">{r.slip || <span className="text-[#9CA3AF]">—</span>}</td>
                         <td className="px-2 text-right tabular-nums">{r.legKm != null ? n0(r.legKm) : <span className="text-[#9CA3AF]">—</span>}</td>
                         <td className={`px-2 text-right tabular-nums font-semibold ${r.legKmpl != null && r.legKmpl < 2 ? "text-[#B91C1C]" : ""}`}>{r.legKmpl != null ? r.legKmpl : <span className="text-[#9CA3AF] font-normal">—</span>}</td>
                         <td className="px-2">
@@ -227,7 +237,7 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
                       {isOpen && (
                         <tr className={`border-t border-[#F1F4F9] ${tone}`}>
                           <td />
-                          <td colSpan={9} className="px-2 py-3">
+                          <td colSpan={12} className="px-2 py-3">
                             {detail(r)}
                           </td>
                         </tr>
@@ -247,7 +257,7 @@ export default function FuelLog({ showFeedback, onNavigate }: { showFeedback: Fe
                 <div key={r.id} onClick={() => setOpen(isOpen ? null : r.id)} className={`p-3 ${tone}`}>
                   <div className="flex items-baseline justify-between gap-2">
                     <b className="text-[14px]">{r.vehicle || "—"}</b>
-                    <span className="text-[12px] text-[#6B7280] tabular-nums">{dmy(r.date)}</span>
+                    <span className="text-[12px] text-[#6B7280] tabular-nums">{r.source === "truck_ledger" ? dmy(r.date) : localDmy(r.date)}</span>
                   </div>
                   <div className="text-[12px] text-[#4B5563]" dir="auto">{r.driver || "no driver"} · {r.trip || "no trip"}</div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-[13px] tabular-nums">

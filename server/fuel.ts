@@ -597,11 +597,96 @@ router.post("/transactions", requireAuth, async (req: AuthRequest, res: Response
   }
 });
 
+/** Move the journal entry of a hand-typed fuel entry along with a correction (amount / how it was paid). */
+async function fixFuelJournal(id: number, total: number, paymentType: string) {
+  const [je] = (((await db.execute(sql`select id from journal_entries where entry_number = ${`JE-FUEL-${id}`} and not is_deleted limit 1`)) as any).rows as any[]);
+  if (!je) return;
+  let creditCode = "1002", creditName = "Bank General Ledger";
+  if (paymentType === "Cash") { creditCode = "1001"; creditName = "Cash on Hand"; }
+  else if (paymentType === "Credit") { creditCode = "2000"; creditName = "Accounts Payable"; }
+  const creditGL = await getAccountByCode(creditCode, creditName, paymentType === "Credit" ? "Accounts Payable" : "Cash", paymentType === "Credit" ? "Liability" : "Asset");
+  await db.execute(sql`update journal_lines set debit = ${total}, updated_at = now() where journal_entry_id = ${Number(je.id)} and debit > 0`);
+  await db.execute(sql`update journal_lines set credit = ${total}, account_id = ${creditGL.id}, updated_at = now() where journal_entry_id = ${Number(je.id)} and credit > 0`);
+}
+
+/**
+ * Correct a fuel entry. Who changed what and when is written to the audit log (Fuel → Transactions shows it).
+ * An entry picked up from a truck ledger keeps its truck, date and amount (those belong to the ledger row): its litres,
+ * driver, trip, slip number, odometer and notes can be corrected, and the pick-up then leaves them alone.
+ */
+router.put("/transactions/:id", requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const id = parseInt(req.params.id);
+    const [old] = await db.select().from(schema.fuelTransactions).where(eq(schema.fuelTransactions.id, id)).limit(1);
+    if (!old || old.isDeleted) return res.status(404).json({ error: "This fuel entry was not found (it may have been removed) · یہ اندراج نہیں ملا" });
+    const b = req.body || {};
+    const fromLedger = old.ledgerEntryId != null;
+    const set: Record<string, any> = { updatedBy: req.user?.id, updatedAt: new Date() };
+
+    const idOrNull = (v: any) => (v === "" || v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+    if ("driverId" in b) set.driverId = idOrNull(b.driverId);
+    if ("tripId" in b) set.tripId = idOrNull(b.tripId);
+    if ("invoiceNumber" in b) set.invoiceNumber = String(b.invoiceNumber || "").trim().slice(0, 60) || null;
+    if ("notes" in b) set.notes = String(b.notes || "").trim().slice(0, 500) || null;
+    if ("odometer" in b) set.odometer = Math.max(0, parseInt(b.odometer) || 0);
+
+    // litres / rate / amount
+    let litres = parseFloat(b.litres);
+    let rate = parseFloat(b.rate);
+    let paid = parseFloat(b.amount);
+    let total = old.total;
+    if (fromLedger) {
+      // the amount is the ledger's; only the litres can be corrected
+      if (litres > 0) {
+        set.litres = String(litres);
+        set.rate = String(Math.round((old.total / litres) * 100) / 100);
+        set.litresEstimated = false;
+      }
+    } else {
+      if (!(litres > 0)) litres = parseFloat(String(old.litres));
+      if (paid > 0) {
+        total = Math.round(paid);
+        if (b.litres == null || b.litres === "") { if (rate > 0) litres = Math.round((paid / rate) * 100) / 100; }
+        rate = Math.round((paid / litres) * 100) / 100;
+      } else if (rate > 0 && "rate" in b) {
+        total = Math.round(litres * rate);
+      } else {
+        rate = parseFloat(String(old.rate));
+        if (b.litres != null && b.litres !== "" && litres !== parseFloat(String(old.litres))) total = Math.round(litres * rate);
+      }
+      if (!(litres > 0) || !(rate > 0) || !(total > 0)) return res.status(400).json({ error: "Litres, rate and amount must be more than zero · لٹر، ریٹ اور رقم صفر سے زیادہ ہوں" });
+      set.litres = String(litres);
+      set.rate = String(rate);
+      set.subtotal = total;
+      set.total = total + (old.gst || 0);
+      set.litresEstimated = false;
+      if (b.when && !Number.isNaN(new Date(b.when).getTime())) set.transactionDate = new Date(b.when);
+      if (b.vehicleId) set.vehicleId = Number(b.vehicleId);
+      if (b.paymentType && ["Cash", "Bank", "Credit"].includes(String(b.paymentType))) set.paymentType = String(b.paymentType);
+    }
+    if (fromLedger) set.handEdited = true;
+
+    const [updated] = await db.update(schema.fuelTransactions).set(set).where(eq(schema.fuelTransactions.id, id)).returning();
+    if (!fromLedger && (updated.total !== old.total || updated.paymentType !== old.paymentType)) await fixFuelJournal(id, updated.total, updated.paymentType);
+
+    const reason = String(b.reason || "").trim().slice(0, 300);
+    await auditFuel(req, "UPDATE", "fuel_transactions", id, old, reason ? { ...updated, _reason: reason } : updated);
+    // the alerts about this fill are re-judged by the next audit
+    await db.execute(sql`update fuel_alerts set resolved = true, resolved_at = now() where transaction_id = ${id} and not resolved`);
+    import("./fuel_sync.ts").then((m) => m.scheduleFuelAudit(5_000)).catch(() => {});
+    SocketServer.emit("fuel:transactions:updated", { id, action: "update" });
+    res.json(updated);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 router.delete("/transactions/:id", requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const id = parseInt(req.params.id);
     const [old] = await db.select().from(schema.fuelTransactions).where(eq(schema.fuelTransactions.id, id)).limit(1);
-    if (!old) return res.status(404).json({ error: "Transaction not found" });
+    if (!old || old.isDeleted) return res.status(404).json({ error: "Transaction not found" });
+    const reason = String(req.query.reason || req.body?.reason || "").trim().slice(0, 300);
 
     const [updated] = await db
       .update(schema.fuelTransactions)
@@ -609,11 +694,16 @@ router.delete("/transactions/:id", requireAuth, async (req: AuthRequest, res: Re
         isDeleted: true,
         deletedAt: new Date(),
         deletedBy: req.user?.id,
+        // one picked up from a truck ledger must not come back the next time the ledger is read
+        handRemoved: old.ledgerEntryId != null,
       })
       .where(eq(schema.fuelTransactions.id, id))
       .returning();
+    // a hand-typed entry posted an expense to the books: take that back too
+    if (old.ledgerEntryId == null) await db.execute(sql`update journal_entries set is_deleted = true, deleted_at = now() where entry_number = ${`JE-FUEL-${id}`} and not is_deleted`);
+    await db.execute(sql`update fuel_alerts set resolved = true, resolved_at = now() where transaction_id = ${id} and not resolved`);
 
-    await auditFuel(req, "DELETE", "fuel_transactions", id, old, updated);
+    await auditFuel(req, "DELETE", "fuel_transactions", id, old, reason ? { ...updated, _reason: reason } : updated);
     SocketServer.emit("fuel:transactions:updated", { id, action: "delete" });
     res.json({ success: true });
   } catch (error: any) {
@@ -866,6 +956,7 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
     const trips = await db
       .select({
         id: schema.trips.id,
+        vehicleId: schema.trips.vehicleId,
         tripNumber: schema.trips.tripNumber,
         status: schema.trips.status,
         distance: schema.trips.distance,
@@ -874,11 +965,13 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
         revenue: schema.trips.revenue,
         departure: schema.trips.departureTime,
         arrival: schema.trips.actualArrivalTime,
+        expectedArrival: schema.trips.expectedArrival,
         vehicleNumber: schema.vehicles.vehicleNumber,
         driverName: schema.drivers.driverName,
         origin: schema.routes.origin,
         destination: schema.routes.destination,
         routeBenchmarkFuel: schema.routes.benchmarkFuel,
+        routeDistance: schema.routes.distance,
       })
       .from(schema.trips)
       .leftJoin(schema.vehicles, eq(schema.trips.vehicleId, schema.vehicles.id))
@@ -889,7 +982,7 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
       .limit(limit);
 
     const ids = trips.map((t) => t.id);
-    const fuelByTrip = new Map<number, { litres: number; cost: number; fills: number }>();
+    const fuelByTrip = new Map<number, { litres: number; cost: number; fills: number; byDates: boolean }>();
     if (ids.length) {
       const fx = await db
         .select({
@@ -901,18 +994,47 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
         .from(schema.fuelTransactions)
         .where(and(eq(schema.fuelTransactions.isDeleted, false), inArray(schema.fuelTransactions.tripId, ids)))
         .groupBy(schema.fuelTransactions.tripId);
-      for (const r of fx) if (r.tripId != null) fuelByTrip.set(r.tripId, { litres: Number(r.litres), cost: Number(r.cost), fills: r.fills });
+      for (const r of fx) if (r.tripId != null) fuelByTrip.set(r.tripId, { litres: Number(r.litres), cost: Number(r.cost), fills: r.fills, byDates: false });
+
+      // a trip with no fuel linked to it: the diesel this truck took on the days of the trip (not tied to another trip) is its fuel
+      const empty = trips.filter((t) => !fuelByTrip.has(t.id) && t.vehicleId != null);
+      if (empty.length) {
+        const vids = [...new Set(empty.map((t) => Number(t.vehicleId)))];
+        const loose = (((await db.execute(sql`select vehicle_id, litres::float as litres, total, (extract(epoch from transaction_date) * 1000)::float8 as t
+          from fuel_transactions where not is_deleted and trip_id is null and vehicle_id = any(${`{${vids.join(",")}}`}::int[])`)) as any).rows as any[]);
+        const DAYMS = 86400_000;
+        for (const t of empty) {
+          const startMs = new Date(t.departure).getTime() - DAYMS;
+          const endMs = (t.arrival ? new Date(t.arrival).getTime() : new Date(t.expectedArrival || t.departure).getTime()) + DAYMS;
+          const mine = loose.filter((l) => Number(l.vehicle_id) === t.vehicleId && Number(l.t) >= startMs && Number(l.t) <= endMs);
+          if (mine.length) fuelByTrip.set(t.id, { litres: mine.reduce((a, l) => a + Number(l.litres), 0), cost: mine.reduce((a, l) => a + Number(l.total), 0), fills: mine.length, byDates: true });
+        }
+      }
     }
 
-    const rows = trips.map((t) => {
-      const f = fuelByTrip.get(t.id) || { litres: 0, cost: 0, fills: 0 };
-      const benchmark = t.fuelBenchmark || t.routeBenchmarkFuel || t.expectedFuel || 0;
-      const kmpl = f.litres > 0 ? +(t.distance / f.litres).toFixed(2) : null;
-      const costPerKm = t.distance > 0 ? Math.round(f.cost / t.distance) : null;
+    const KMPL = 3.5; // the benchmark km per litre used when a trip or route states no fuel benchmark
+    const rows = [];
+    for (const t of trips) {
+      const f = fuelByTrip.get(t.id) || { litres: 0, cost: 0, fills: 0, byDates: false };
+      // distance: the trip's own figure, else the route's, else what the GPS measured while the trip ran
+      let distance = t.distance > 0 ? t.distance : 0;
+      let distanceFrom = distance > 0 ? "trip" : "";
+      if (!distance && t.routeDistance > 0) { distance = t.routeDistance; distanceFrom = "route"; }
+      if (!distance && t.vehicleId != null && f.litres > 0) {
+        const end = t.arrival ? new Date(t.arrival) : new Date(Math.min(Date.now(), new Date(t.expectedArrival || Date.now()).getTime()));
+        const g = await gpsDistanceKm(Number(t.vehicleId), new Date(t.departure), end).catch(() => null);
+        if (g && g > 0) { distance = Math.round(g); distanceFrom = "gps"; }
+      }
+      // benchmark litres: the trip's, else the route's, else worked out from the distance
+      let benchmark = t.fuelBenchmark || t.routeBenchmarkFuel || t.expectedFuel || 0;
+      let benchmarkFrom = t.fuelBenchmark ? "trip" : t.routeBenchmarkFuel ? "route" : t.expectedFuel ? "trip (expected)" : "";
+      if (!benchmark && distance > 0) { benchmark = Math.round(distance / KMPL); benchmarkFrom = `calculated: ${distance} km ÷ ${KMPL} km per litre`; }
+      const kmpl = f.litres > 0 && distance > 0 ? +(distance / f.litres).toFixed(2) : null;
+      const costPerKm = distance > 0 && f.cost > 0 ? Math.round(f.cost / distance) : null;
       const avgRate = f.litres > 0 ? Math.round(f.cost / f.litres) : null;
-      const varianceL = benchmark ? +(f.litres - benchmark).toFixed(1) : null;
-      const variancePct = benchmark ? Math.round(((f.litres - benchmark) / benchmark) * 100) : null;
-      return {
+      const varianceL = benchmark && f.litres > 0 ? +(f.litres - benchmark).toFixed(1) : null;
+      const variancePct = benchmark && f.litres > 0 ? Math.round(((f.litres - benchmark) / benchmark) * 100) : null;
+      rows.push({
         tripId: t.id,
         tripNumber: t.tripNumber,
         route: [t.origin, t.destination].filter(Boolean).join(" → "),
@@ -921,25 +1043,33 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
         status: t.status,
         departure: t.departure,
         arrival: t.arrival,
-        distanceKm: t.distance,
+        distanceKm: distance,
+        distanceFrom,
         revenue: t.revenue,
         litres: +f.litres.toFixed(1),
         fills: f.fills,
+        fuelByDates: f.byDates,
         fuelCost: f.cost,
         benchmarkLitres: benchmark || null,
+        benchmarkFrom,
         varianceLitres: varianceL,
         variancePercent: variancePct,
         kmPerLitre: kmpl,
         costPerKm,
         avgRatePerLitre: avgRate,
-        fuelShareOfRevenue: t.revenue > 0 ? Math.round((f.cost / t.revenue) * 100) : null,
-      };
-    });
+        fuelShareOfRevenue: t.revenue > 0 && f.cost > 0 ? Math.round((f.cost / t.revenue) * 100) : null,
+        note: f.litres > 0 ? (distance > 0 ? "" : "No distance is known for this trip (not on the trip, not on the route, and the GPS has no trail for these days).") : "No diesel entry of this truck falls on the days of this trip.",
+      });
+    }
 
     const withFuel = rows.filter((r) => r.litres > 0);
     const totLitres = withFuel.reduce((s, r) => s + r.litres, 0);
     const totCost = withFuel.reduce((s, r) => s + r.fuelCost, 0);
-    const totKm = withFuel.reduce((s, r) => s + r.distanceKm, 0);
+    // km per litre only from trips that know both their distance and their litres
+    const measured = withFuel.filter((r) => r.distanceKm > 0);
+    const totKm = measured.reduce((s, r) => s + r.distanceKm, 0);
+    const measuredLitres = measured.reduce((s, r) => s + r.litres, 0);
+    const measuredCost = measured.reduce((s, r) => s + r.fuelCost, 0);
     res.json({
       summary: {
         trips: rows.length,
@@ -947,8 +1077,9 @@ router.get("/trip-history", requireAuth, async (req: AuthRequest, res: Response)
         totalLitres: +totLitres.toFixed(1),
         totalFuelCost: totCost,
         totalDistanceKm: totKm,
-        avgKmPerLitre: totLitres > 0 ? +(totKm / totLitres).toFixed(2) : null,
-        avgCostPerKm: totKm > 0 ? Math.round(totCost / totKm) : null,
+        measuredTrips: measured.length,
+        avgKmPerLitre: measuredLitres > 0 ? +(totKm / measuredLitres).toFixed(2) : null,
+        avgCostPerKm: totKm > 0 ? Math.round(measuredCost / totKm) : null,
         overBenchmarkTrips: rows.filter((r) => (r.variancePercent ?? 0) > 10).length,
       },
       trips: rows,

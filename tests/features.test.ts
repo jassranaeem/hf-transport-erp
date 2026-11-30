@@ -12,7 +12,7 @@ import { depreciationSchedule } from "../server/business_misc.ts";
 import { waNumber } from "../src/lib/share.ts";
 import { installmentSchedule } from "../server/partnerships.ts";
 import { bucketTotals, kindOf } from "../src/lib/khataKinds.ts";
-import { priceAt, rateAt, litresFromText, trustedLitres, FALLBACK_DIESEL } from "../server/fuel_price.ts";
+import { priceAt, rateAt, litresFromText, trustedLitres, FALLBACK_DIESEL, parseDieselPage } from "../server/fuel_price.ts";
 
 let failures = 0;
 function ok(name: string, cond: boolean, extra?: unknown) {
@@ -184,6 +184,15 @@ console.log("lease: the truck ledger and what is still to pay");
   ok("litres that fit the money are believed", trustedLitres(300, 81600, 346) === 300 && trustedLitres(1000, 346000, 346) === 1000);
   ok("litres that do not fit the money are not (oil, part payment)", trustedLitres(40, 200000, 346) === null && trustedLitres(1000, 100000, 346) === null);
   ok("nothing to believe without litres or money", trustedLitres(null, 5000, 346) === null && trustedLitres(100, 0, 346) === null);
+
+  // the system reads the price itself
+  const page1 = "<html><body><script>var x=1</script><h1>Petroleum Prices</h1><p>Prices w.e.f 28-November-2026</p><table><tr><td>Petrol (Super)</td><td>PKR 313.0</td><td>PKR 312.0</td></tr><tr><td>High Speed Diesel</td><td>PKR 346.0</td><td>PKR 351.5</td></tr></table></body></html>";
+  const r1 = parseDieselPage(page1);
+  ok("reads the NEW diesel price and its start date from the price table", r1?.rate === 351.5 && r1?.date === "2026-11-28");
+  const r2 = parseDieselPage("<p>Latest Petrol Price in Pakistan is Rs. 312/Ltr, High Speed Diesel is Rs. 346/Ltr</p>");
+  ok("reads the one-line form too (no date)", r2?.rate === 346 && r2?.date === null);
+  ok("never takes the petrol price", parseDieselPage("<p>Petrol (Super) PKR 313.0 PKR 312.0</p>") === null);
+  ok("a nonsense number is refused", parseDieselPage("<p>High Speed Diesel is Rs. 3/Ltr</p>") === null && parseDieselPage("no prices here") === null);
 }
 
 console.log(failures === 0 ? "\nALL PASSED" : `\n${failures} FAILURE(S)`);

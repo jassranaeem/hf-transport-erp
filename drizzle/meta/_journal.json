@@ -337,6 +337,13 @@
       "when": 1792500000000,
       "tag": "0047_fuel_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1792600000000,
+      "tag": "0048_fuel_hand_edits",
+      "breakpoints": true
     }
   ]
 }

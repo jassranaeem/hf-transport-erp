@@ -54,3 +54,65 @@ export async function loadPrices(): Promise<DieselPrice[]> {
 export async function currentDieselRate(): Promise<number> {
   return rateAt(await loadPrices(), Date.now());
 }
+
+// ---- the system looks the price up itself ------------------------------------------------------------------
+// Nobody types the diesel price. About once a day the server reads today's High Speed Diesel price (the OGRA-notified
+// one, as published by PakWheels) and, when it is different from the one in force, adds it with the date it started.
+// If the page cannot be read the last known price simply stays in force — nothing breaks.
+const SOURCES: Array<{ name: string; url: string }> = [
+  { name: "PakWheels (OGRA notified price)", url: "https://www.pakwheels.com/petroleum-prices-in-pakistan" },
+];
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/** "… Prices w.e.f 28-November-2026 … High Speed Diesel PKR 346.0 PKR 346.0 …" or "High Speed Diesel is Rs. 346/Ltr" */
+export function parseDieselPage(html: string): { rate: number; date: string | null } | null {
+  const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+  let rate: number | null = null;
+  const table = text.match(/High Speed Diesel\s+(?:PKR|Rs\.?)\s*([\d,.]+)\s+(?:PKR|Rs\.?)\s*([\d,.]+)/i); // old price, new price
+  if (table) rate = parseFloat(table[2].replace(/,/g, ""));
+  if (rate == null || !Number.isFinite(rate)) {
+    const line = text.match(/High Speed Diesel is Rs\.?\s*([\d,.]+)/i);
+    if (line) rate = parseFloat(line[1].replace(/,/g, ""));
+  }
+  if (rate == null || !Number.isFinite(rate) || rate < 100 || rate > 1000) return null;
+  let date: string | null = null;
+  const w = text.match(/w\.?e\.?f\.?\s*(\d{1,2})[\s-]+([A-Za-z]+)[\s-]+(\d{4})/i);
+  if (w) {
+    const mi = MONTHS.indexOf(w[2].toLowerCase());
+    if (mi >= 0) date = `${w[3]}-${String(mi + 1).padStart(2, "0")}-${w[1].padStart(2, "0")}`;
+  }
+  return { rate, date };
+}
+
+let lastCheck = 0;
+let lastCheckOk: { at: number; source: string; rate: number } | null = null;
+export const dieselCheckedAgoMs = () => Date.now() - lastCheck;
+export const dieselLastCheck = () => lastCheckOk;
+
+/** Read today's price and record it if it changed. Returns whether a new price was added. Never throws. */
+export async function refreshDieselPrice(): Promise<{ changed: boolean; rate: number | null; source: string | null }> {
+  lastCheck = Date.now();
+  for (const s of SOURCES) {
+    try {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 15_000);
+      const r = await fetch(s.url, { signal: ac.signal, headers: { "user-agent": "Mozilla/5.0 (compatible; fuel price check)", accept: "text/html" } });
+      clearTimeout(timer);
+      if (!r.ok) continue;
+      const found = parseDieselPage(await r.text());
+      if (!found) continue;
+      const today = new Date().toISOString().slice(0, 10);
+      const date = found.date && found.date <= today ? found.date : today;
+      const prices = await loadPrices();
+      const inForce = priceAt(prices, today);
+      lastCheckOk = { at: Date.now(), source: s.name, rate: found.rate };
+      if (inForce && Math.abs(inForce.rate - found.rate) < 0.005) return { changed: false, rate: found.rate, source: s.name };
+      await db.execute(sql`insert into fuel_prices (effective_date, diesel_rate, notes) values (${date}::date, ${String(found.rate)}, ${`Auto: ${s.name}`})
+        on conflict (effective_date) do update set diesel_rate = excluded.diesel_rate, notes = excluded.notes`);
+      return { changed: true, rate: found.rate, source: s.name };
+    } catch (e: any) {
+      console.warn(`[fuel] diesel price check at ${s.name} failed: ${e?.message || e}`);
+    }
+  }
+  return { changed: false, rate: null, source: null };
+}

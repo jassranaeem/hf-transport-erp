@@ -58,9 +58,9 @@ export default function TripFuelHistory({
       <div className="rounded-lg border border-[#C9D7EC] bg-[#F2F5FA] px-3 py-2.5 text-[12px] text-[#1E3A8A] space-y-1.5" dir="auto">
         <div className="font-bold flex items-center gap-1.5"><Info className="w-3.5 h-3.5" /> How this is calculated · حساب کیسے لگتا ہے</div>
         <p><b>1 trip = 1 leg.</b> Lahore → Karachi is one trip. The return Karachi → Lahore is a <b>separate</b> trip with its own km, revenue and fuel. They are <b>not</b> merged into one round-trip. · لاہور → کراچی ایک ٹرپ، واپسی الگ ٹرپ۔</p>
-        <p><b>Litres &amp; fuel cost</b> = the sum of every fuel slip (fuel transaction) linked to that trip. <b>Fills</b> = how many slips.</p>
-        <p><b>km / L</b> = trip distance ÷ litres. &nbsp; <b>Cost / km</b> = fuel cost ÷ distance. &nbsp; <b>Avg rate</b> = fuel cost ÷ litres.</p>
-        <p><b>Benchmark L</b> = trip benchmark, else the route's benchmark, else the trip's expected fuel. <b>Variance</b> = litres − benchmark. A row turns <b>red</b> when it is 10%+ over benchmark.</p>
+        <p><b>Litres &amp; fuel cost</b> = every diesel entry of this truck that belongs to the trip (written in the truck ledger, Cash Book or Trip Desk — it comes by itself). If an entry is not tied to a trip, the diesel this truck took on the days of the trip is counted. <b>Fills</b> = how many entries.</p>
+        <p><b>Km</b> = the trip's distance; if the trip has none, the route's; if the route has none, what the truck's GPS measured while the trip ran. &nbsp; <b>km / L</b> = km ÷ litres. &nbsp; <b>Cost / km</b> = fuel cost ÷ km. &nbsp; <b>Avg rate</b> = fuel cost ÷ litres.</p>
+        <p><b>Benchmark L</b> = the trip's benchmark, else the route's, else worked out as km ÷ 3.5 km per litre. <b>Variance</b> = litres − benchmark. A row turns <b>red</b> when it is 10%+ over benchmark.</p>
         <p className="text-[#173563]">Click any row to see its full working. · تفصیل کے لیے قطار پر کلک کریں۔</p>
       </div>
 
@@ -69,7 +69,7 @@ export default function TripFuelHistory({
           <Tile label="Trips (with fuel)" value={`${s.tripsWithFuel} / ${s.trips}`} />
           <Tile label="Total litres" value={`${s.totalLitres.toLocaleString()} L`} />
           <Tile label="Total fuel cost" value={PKR(s.totalFuelCost)} tone="bad" />
-          <Tile label="Avg km / litre" value={s.avgKmPerLitre ?? "—"} tone="good" />
+          <Tile label={`Avg km / litre (${s.measuredTrips ?? 0} trips with km)`} value={s.avgKmPerLitre ?? "—"} tone="good" />
           <Tile label="Over benchmark" value={`${s.overBenchmarkTrips} trips`} tone={s.overBenchmarkTrips ? "bad" : "good"} />
         </div>
       )}
@@ -107,8 +107,8 @@ export default function TripFuelHistory({
                       <td className="px-3 py-2 whitespace-nowrap">{t.tripNumber}</td>
                       <td className="px-3 py-2" dir="auto">{t.route || "—"}</td>
                       <td className="px-3 py-2">{t.vehicle || "—"}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{t.distanceKm?.toLocaleString()}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{t.litres || "—"}</td>
+                      <td className="px-3 py-2 text-right tabular-nums" title={t.distanceFrom === "gps" ? "measured by the GPS" : t.distanceFrom === "route" ? "the route's distance" : ""}>{t.distanceKm > 0 ? <>{t.distanceKm.toLocaleString()}{t.distanceFrom && t.distanceFrom !== "trip" ? <sup className="text-[#9CA3AF]"> {t.distanceFrom}</sup> : null}</> : <span className="text-[#9CA3AF]">—</span>}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{t.litres || "—"}{t.fuelByDates ? <sup className="text-[#9CA3AF]" title="counted by the days of the trip — the entry is not tied to this trip"> dates</sup> : null}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{t.fills || ""}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-[#B00005]">{t.fuelCost ? PKR(t.fuelCost) : "—"}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-[#6B7280]">{t.benchmarkLitres ?? "—"}</td>
@@ -126,19 +126,19 @@ export default function TripFuelHistory({
                             {t.tripNumber} — {t.route || "route not set"} · full working
                           </div>
                           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-1 text-[12px]">
-                            <Calc k="Distance (trip)" v={`${NUM(t.distanceKm)} km`} />
-                            <Calc k="Fuel slips linked" v={`${t.fills || 0} slip(s)`} />
+                            <Calc k="Distance" v={t.distanceKm > 0 ? `${NUM(t.distanceKm)} km (${t.distanceFrom === "gps" ? "measured by the GPS" : t.distanceFrom === "route" ? "the route's distance" : "the trip's distance"})` : "not known"} />
+                            <Calc k="Diesel entries" v={`${t.fills || 0}${t.fuelByDates ? " (counted by the days of the trip)" : " (tied to this trip)"}`} />
                             <Calc k="Litres drawn" v={`${t.litres || 0} L  (sum of the slips)`} />
                             <Calc k="Fuel cost" v={`${PKR(t.fuelCost)}  (sum of the slips)`} />
                             <Calc k="Avg rate / litre" v={`${PKR(t.fuelCost)} ÷ ${t.litres || 0} L = ${PKR(t.avgRatePerLitre)}`} />
                             <Calc k="Mileage (km / L)" v={`${NUM(t.distanceKm)} ÷ ${t.litres || 0} = ${t.kmPerLitre ?? "—"} km/L`} />
                             <Calc k="Cost / km" v={`${PKR(t.fuelCost)} ÷ ${NUM(t.distanceKm)} km = ${PKR(t.costPerKm)}`} />
-                            <Calc k="Benchmark litres" v={`${t.benchmarkLitres ?? "not set"}`} />
+                            <Calc k="Benchmark litres" v={t.benchmarkLitres ? `${t.benchmarkLitres} L (${t.benchmarkFrom})` : "not known (no distance)"} />
                             <Calc
                               k="Variance vs benchmark"
                               v={
                                 t.varianceLitres == null
-                                  ? "no benchmark set for this route"
+                                  ? "needs the litres and a benchmark"
                                   : `${t.litres || 0} − ${t.benchmarkLitres} = ${t.varianceLitres > 0 ? "+" : ""}${t.varianceLitres} L (${t.variancePercent}%)`
                               }
                               tone={(t.varianceLitres ?? 0) > 0 ? "bad" : "good"}
@@ -153,10 +153,9 @@ export default function TripFuelHistory({
                               اس ٹرپ میں معیار سے {t.varianceLitres} لیٹر زیادہ فیول لگا۔
                             </p>
                           )}
-                          {!t.litres && (
+                          {t.note && (
                             <p className="mt-2 text-[11px] text-[#4B5563]" dir="auto">
-                              No fuel slip is linked to this trip yet, so litres / km-L / cost cannot be worked out. Link the fuel transactions to this trip. ·
-                              اس ٹرپ سے کوئی فیول سلپ منسلک نہیں۔
+                              {t.note}{!t.litres ? " Write the diesel in this truck's ledger (kind Diesel) and it appears here by itself. · اس ٹرک کے کھاتے میں ڈیزل لکھیں، یہاں خود آ جائے گا۔" : ""}
                             </p>
                           )}
                         </td>

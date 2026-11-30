@@ -23,7 +23,8 @@ import { WORKBOOKS, WorkbookDef, SheetDef } from "./workbookConfig.tsx";
 import EntitySheet from "../sheets/EntitySheet.tsx";
 import EnterpriseDashboard from "../EnterpriseDashboard.tsx";
 import AlertsCenter from "../common/AlertsCenter.tsx";
-import FuelTheftAudit from "../fleet/FuelTheftAudit.tsx";
+import FuelTheftAlerts from "../fleet/FuelTheftAlerts.tsx";
+import FuelTransactions from "../fleet/FuelTransactions.tsx";
 import MonthlyReport from "../fleet/MonthlyReport.tsx";
 import FleetSetupImport from "../fleet/FleetSetupImport.tsx";
 import SmsGatewaySettings from "../fleet/SmsGatewaySettings.tsx";
@@ -63,9 +64,7 @@ import FleetAssetValue from "../fleet/FleetAssetValue.tsx";
 import SystemReset from "../fleet/SystemReset.tsx";
 import FinanceDashboard from "../fleet/FinanceDashboard.tsx";
 import HRMSDashboard from "../fleet/HRMSDashboard.tsx";
-import FuelIntelligence from "../fleet/FuelIntelligence.tsx";
 import FuelLog from "../fleet/FuelLog.tsx";
-import DieselPrice from "../fleet/DieselPrice.tsx";
 import FleetMaintenance from "../fleet/FleetMaintenance.tsx";
 import CustomerPortal from "../fleet/CustomerPortal.tsx";
 import VendorPortal from "../fleet/VendorPortal.tsx";
@@ -302,14 +301,10 @@ export default function WorkbookShell({
         return <Partners showFeedback={showFeedback} onNavigate={(w, sh, f) => go(w, sh, f)} />;
       case "HRMSDashboard":
         return <HRMSDashboard dbUser={dbUser} showFeedback={showFeedback} />;
-      case "FuelIntelligence":
-        return <FuelIntelligence showFeedback={showFeedback} />;
-      case "DieselPrice":
-        return <DieselPrice showFeedback={showFeedback} />;
       case "FuelLog":
         return <FuelLog showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
-      case "FuelEntry":
-        return <FuelIntelligence showFeedback={showFeedback} initialTab="transactions" />;
+      case "FuelTransactions":
+        return <FuelTransactions showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "FleetMaintenance":
         return <FleetMaintenance showFeedback={showFeedback} />;
       case "CustomerPortal":
@@ -322,8 +317,8 @@ export default function WorkbookShell({
         return <AIAssistant showFeedback={showFeedback} />;
       case "AlertsCenter":
         return <AlertsCenter showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
-      case "FuelTheftAudit":
-        return <FuelTheftAudit showFeedback={showFeedback} />;
+      case "FuelTheftAlerts":
+        return <FuelTheftAlerts showFeedback={showFeedback} onNavigate={(w, s, f) => go(w, s, f)} />;
       case "MonthlyReport":
         return <MonthlyReport showFeedback={showFeedback} />;
       case "FleetSetupImport":

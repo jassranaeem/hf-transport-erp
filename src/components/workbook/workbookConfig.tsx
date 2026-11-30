@@ -187,25 +187,15 @@ export const WORKBOOKS: WorkbookDef[] = [
     id: "fuel",
     label: "Fuel",
     icon: Droplet,
-    // Master data (stations/vendors/cards/tanks) first, then day-to-day
-    // transactions, then budgets and the two analysis/audit views last.
+    // Diesel is written once, in the truck ledger; everything here is picked up from it by itself.
     sheets: [
-      // diesel written in the truck ledger shows up here by itself, with trip, driver, GPS distance and the red checks
-      c("fuel_log", "Fuel Log · فیول لاگ", "FuelLog", "fuel"),
-      // the diesel price per litre with the date it started: used wherever a rate is needed and none was written
-      c("fuel_prices", "Diesel Price · ڈیزل ریٹ", "DieselPrice", "fuel"),
-      c("overview", "Overview", "FuelIntelligence", "fuel"),
-      // only for fuel that is in no ledger: pick the truck and its trip, driver, odometer (from the GPS) and position fill themselves
-      c("fuel_entry", "Add Fuel by hand · ہاتھ سے", "FuelEntry", "fuel"),
-      e("fuel_stations", "Stations", "fuel_stations", "fuel"),
-      e("fuel_vendors", "Vendors", "fuel_vendors", "fuel"),
-      e("fuel_cards", "Cards", "fuel_cards", "fuel"),
-      e("fuel_tanks", "Tanks", "fuel_tanks", "fuel"),
-      e("fuel_transactions", "Transactions (sheet)", "fuel_transactions", "fuel"),
-      e("fuel_issue_slips", "Issue Slips", "fuel_issue_slips", "fuel"),
-      e("fuel_budgets", "Budgets", "fuel_budgets", "fuel"),
-      c("trip_fuel", "Trip Fuel History", "TripFuelHistory", "fuel"),
-      c("theft", "Fuel Theft Audit", "FuelTheftAudit", "fuel"),
+      // every refuelling with its truck, driver, trip, GPS distance, km per litre and the red checks
+      c("overview", "Overview · جائزہ", "FuelLog", "fuel"),
+      // the register: add, correct or remove an entry — every change is recorded with who and when
+      c("fuel_transactions", "Transactions · ٹرانزیکشنز", "FuelTransactions", "fuel"),
+      c("trip_fuel", "Trip Fuel History · فی ٹرپ", "TripFuelHistory", "fuel"),
+      // every suspicious fill with its proof
+      c("theft", "Theft & Security Alerts · چوری الرٹس", "FuelTheftAlerts", "fuel"),
     ],
   },
   {
