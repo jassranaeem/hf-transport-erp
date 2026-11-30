@@ -37,12 +37,21 @@ import {
   Legend 
 } from "recharts";
 
+/** "now" for a date-time input (local clock) */
+const nowLocalInput = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
+
 interface FuelIntelligenceProps {
   showFeedback: (type: "success" | "error", message: string) => void;
+  /** open on this tab (the "Fuel Entry" sheet opens straight on the fuel entries) */
+  initialTab?: "dashboard" | "transactions" | "tanks" | "mileage" | "theft" | "vendors";
 }
 
-export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps) {
-  const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "transactions" | "tanks" | "mileage" | "theft" | "vendors">("dashboard");
+export default function FuelIntelligence({ showFeedback, initialTab }: FuelIntelligenceProps) {
+  const [activeSubTab, setActiveSubTab] = useState<"dashboard" | "transactions" | "tanks" | "mileage" | "theft" | "vendors">(initialTab || "dashboard");
   const [loading, setLoading] = useState(false);
 
   // Lists & data states from backend
@@ -177,13 +186,66 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
     fuelStationId: "",
     fuelCardId: "",
     litres: "",
-    rate: "272",
-    paymentType: "Card",
+    amount: "",
+    when: nowLocalInput(),
+    rate: "",
+    paymentType: "Cash",
     odometer: "",
     invoiceNumber: "",
     receiptUrl: "",
-    geoCoordinates: "31.5204, 74.3587"
+    geoCoordinates: ""
   });
+
+  // what the truck's trips, earlier fuel entries and GPS trail say (see GET /api/fuel/auto-fill)
+  const [txnAuto, setTxnAuto] = useState<any>(null);
+  const [txnAutoBusy, setTxnAutoBusy] = useState(false);
+  const [txnManual, setTxnManual] = useState({ driver: false, trip: false, odometer: false, rate: false }); // typed by hand: left alone
+  const fetchAuto = (vehicleId: string, manual = txnManual, when = txnForm.when) => {
+    if (!vehicleId) { setTxnAuto(null); return () => {}; }
+    let live = true;
+    setTxnAutoBusy(true);
+    const at = when && !Number.isNaN(new Date(when).getTime()) ? `&at=${encodeURIComponent(new Date(when).toISOString())}` : "";
+    enterpriseFetch(`/api/fuel/auto-fill?vehicleId=${vehicleId}${at}`)
+      .then((a) => {
+        if (!live) return;
+        setTxnAuto(a);
+        setTxnForm((f) => ({
+          ...f,
+          driverId: !manual.driver && a.driver?.id ? String(a.driver.id) : f.driverId,
+          tripId: !manual.trip && a.trip?.id ? String(a.trip.id) : f.tripId,
+          odometer: !manual.odometer && a.suggestedOdometer ? String(a.suggestedOdometer) : f.odometer,
+          // the diesel price of the day of the fill (Fuel → Diesel Price) — unless the clerk typed a rate; the amount he
+          // typed stays, the litres follow the new rate
+          rate: !manual.rate && a.dieselRate ? String(a.dieselRate) : f.rate,
+          litres: !manual.rate && a.dieselRate && num2(f.amount) > 0 ? String(Math.round((num2(f.amount) / a.dieselRate) * 100) / 100) : f.litres,
+          amount: !manual.rate && a.dieselRate && !(num2(f.amount) > 0) && num2(f.litres) > 0 ? String(Math.round(num2(f.litres) * a.dieselRate)) : f.amount,
+          geoCoordinates: a.gps?.lastFix ? `${a.gps.lastFix.lat}, ${a.gps.lastFix.lng}` : f.geoCoordinates,
+        }));
+      })
+      .catch(() => live && setTxnAuto(null))
+      .finally(() => live && setTxnAutoBusy(false));
+    return () => { live = false; };
+  };
+  useEffect(() => {
+    if (!showAddTxn) return;
+    return fetchAuto(txnForm.vehicleId);
+  }, [showAddTxn, txnForm.vehicleId, txnForm.when]); // eslint-disable-line react-hooks/exhaustive-deps
+  // litres, rate and the amount paid work out each other: whichever is typed, the rest follows
+  const num2 = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
+  const setLRA = (field: "litres" | "rate" | "amount", value: string) => {
+    if (field === "rate") setTxnManual((m) => ({ ...m, rate: true }));
+    setTxnForm((f) => {
+      const g = { ...f, [field]: value };
+      const l = num2(g.litres), r = num2(g.rate), a = num2(g.amount);
+      if (field === "amount") { if (r > 0 && a > 0) g.litres = String(Math.round((a / r) * 100) / 100); }
+      else if (l > 0 && r > 0) g.amount = String(Math.round(l * r));
+      else if (field === "rate" && a > 0 && r > 0) g.litres = String(Math.round((a / r) * 100) / 100);
+      return g;
+    });
+  };
+  const dmyT = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString("en-GB")} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`; };
+  const litresNow = Number(txnForm.litres) || 0;
+  const kmplNow = txnAuto?.sinceLastFillKm && litresNow ? Math.round((txnAuto.sinceLastFillKm / litresNow) * 10) / 10 : null;
 
   const [slipForm, setSlipForm] = useState({
     vehicleId: "",
@@ -265,9 +327,10 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
   const fetchOpsData = async () => {
     try {
-      const v = await enterpriseFetch("/api/operations/vehicles");
+      // the server gives 10 rows unless asked for more — the form must list EVERY truck and driver
+      const v = await enterpriseFetch("/api/operations/vehicles?limit=3000");
       setOpsVehicles(v?.data || (Array.isArray(v) ? v : []));
-      const d = await enterpriseFetch("/api/operations/drivers");
+      const d = await enterpriseFetch("/api/operations/drivers?limit=3000");
       setOpsDrivers(d?.data || (Array.isArray(d) ? d : []));
       const t = await enterpriseFetch("/api/operations/trips");
       setOpsTrips(t?.data || (Array.isArray(t) ? t : []));
@@ -279,23 +342,31 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
   const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      if (!txnForm.litres || !txnForm.rate || !txnForm.odometer) {
-        showFeedback("error", "Please provide litres, rate per litre, and current odometer.");
+      if (!txnForm.vehicleId) {
+        showFeedback("error", "Choose the truck first · پہلے ٹرک منتخب کریں");
+        return;
+      }
+      if (!(num2(txnForm.litres) > 0 || num2(txnForm.amount) > 0) || !(num2(txnForm.rate) > 0)) {
+        showFeedback("error", "Write the litres (or the amount paid) and the rate · لٹر (یا رقم) اور ریٹ لکھیں");
         return;
       }
       await enterpriseFetch("/api/fuel/transactions", {
         method: "POST",
         body: JSON.stringify({
-          ...txnForm,
-          vehicleId: txnForm.vehicleId ? parseInt(txnForm.vehicleId) : null,
+          vehicleId: parseInt(txnForm.vehicleId),
           driverId: txnForm.driverId ? parseInt(txnForm.driverId) : null,
           tripId: txnForm.tripId ? parseInt(txnForm.tripId) : null,
-          vendorId: txnForm.vendorId ? parseInt(txnForm.vendorId) : null,
-          fuelStationId: txnForm.fuelStationId ? parseInt(txnForm.fuelStationId) : null,
-          fuelCardId: txnForm.fuelCardId ? parseInt(txnForm.fuelCardId) : null,
+          litres: txnForm.litres,
+          rate: txnForm.rate,
+          amount: txnForm.amount,
+          odometer: txnForm.odometer,
+          paymentType: txnForm.paymentType,
+          invoiceNumber: txnForm.invoiceNumber,
+          geoCoordinates: txnForm.geoCoordinates,
+          when: txnForm.when && !Number.isNaN(new Date(txnForm.when).getTime()) ? new Date(txnForm.when).toISOString() : undefined,
         })
       });
-      showFeedback("success", "Fuel Purchase Logged and General Ledger updated with balanced bookings.");
+      showFeedback("success", `Fuel entry saved · PKR ${Math.round(num2(txnForm.amount) || num2(txnForm.litres) * num2(txnForm.rate)).toLocaleString()} posted to the books · فیول انٹری محفوظ`);
       setShowAddTxn(false);
       fetchCoreData();
     } catch (err: any) {
@@ -408,8 +479,8 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-1">Total Fuel Consumed</span>
-                    <p className="text-2xl font-mono font-black text-white">
+                    <span className="text-[12px] text-[#6B7280] font-medium block mb-1">Total Fuel Consumed</span>
+                    <p className="text-2xl tabular-nums font-semibold text-white">
                       {Number(analytics?.summary?.totalLitres || 0).toLocaleString()} L
                     </p>
                   </div>
@@ -420,8 +491,8 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-1">Total Refuel Capital Outlay</span>
-                    <p className="text-2xl font-mono font-black text-amber-500">
+                    <span className="text-[12px] text-[#6B7280] font-medium block mb-1">Total Refuel Capital Outlay</span>
+                    <p className="text-2xl tabular-nums font-semibold text-amber-500">
                       PKR {Number(analytics?.summary?.totalCost || 0).toLocaleString()}
                     </p>
                   </div>
@@ -432,9 +503,9 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-1">Average Rate / Litre</span>
-                    <p className="text-2xl font-mono font-black text-slate-200">
-                      PKR {Math.round(analytics?.summary?.avgRate || 272)}
+                    <span className="text-[12px] text-[#6B7280] font-medium block mb-1">Average Rate / Litre</span>
+                    <p className="text-2xl tabular-nums font-semibold text-slate-200">
+                      {analytics?.summary?.avgRate ? `PKR ${Math.round(analytics.summary.avgRate)}` : "—"}
                     </p>
                   </div>
                   <div className="bg-slate-800/50 p-3 rounded-lg border border-slate-750">
@@ -444,8 +515,8 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block mb-1">Active Security Deviations</span>
-                    <p className={`text-2xl font-mono font-black ${analytics?.summary?.activeTheftCount > 0 ? "text-rose-500 animate-pulse" : "text-emerald-400"}`}>
+                    <span className="text-[12px] text-[#6B7280] font-medium block mb-1">Active Security Deviations</span>
+                    <p className={`text-2xl tabular-nums font-semibold ${analytics?.summary?.activeTheftCount > 0 ? "text-rose-500 animate-pulse" : "text-emerald-400"}`}>
                       {analytics?.summary?.activeTheftCount} Alerts
                     </p>
                   </div>
@@ -464,13 +535,13 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   <div className="h-72">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={analytics.trends}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                        <CartesianGrid stroke="#EEF1F5" vertical={false} />
                         <XAxis dataKey="day" stroke="#64748b" fontSize={11} />
                         <YAxis stroke="#64748b" fontSize={11} />
                         <Tooltip contentStyle={{ backgroundColor: "#0f172a", borderColor: "#334155" }} />
                         <Legend />
-                        <Bar name="Consumption (L)" dataKey="totalLitres" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                        <Bar name="Spent (PKR)" dataKey="totalSpent" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                        <Bar name="Consumption (L)" dataKey="totalLitres" fill="#2C5CAE" radius={[4, 4, 0, 0]} />
+                        <Bar name="Spent (PKR)" dataKey="totalSpent" fill="#9CA3AF" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -485,10 +556,10 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                         <div key={idx} className="flex items-center justify-between text-xs p-2 bg-slate-950/40 border border-slate-900 rounded-lg">
                           <div className="flex items-center gap-2">
                             <Truck className="w-3.5 h-3.5 text-blue-400" />
-                            <span className="font-mono font-bold text-slate-200">{v.vehicleNumber}</span>
+                            <span className="tabular-nums font-bold text-slate-200">{v.vehicleNumber}</span>
                           </div>
                           <div className="text-right">
-                            <span className="text-white font-mono font-black">{Math.round(v.totalLitres)} L</span>
+                            <span className="text-white tabular-nums font-semibold">{Math.round(v.totalLitres)} L</span>
                             <p className="text-[10px] text-slate-500">PKR {Number(v.totalSpent).toLocaleString()}</p>
                           </div>
                         </div>
@@ -501,7 +572,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
                   <div className="mt-4 pt-4 border-t border-slate-900 flex justify-between items-center text-[11px] text-slate-500">
                     <span>Total Logs Analyzed:</span>
-                    <span className="font-mono text-slate-300 font-bold">{analytics?.summary?.txnTransactionsCount || 0} purchases</span>
+                    <span className="tabular-nums text-slate-300 font-bold">{analytics?.summary?.txnTransactionsCount || 0} purchases</span>
                   </div>
                 </div>
               </div>
@@ -523,8 +594,8 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   {forecasts.map((f: any, idx: number) => (
                     <div key={idx} className="bg-slate-950/60 border border-slate-900 px-4 py-2.5 rounded-lg text-right">
                       <span className="text-[9px] text-slate-500 font-bold uppercase">{f.targetType} Requirement</span>
-                      <p className="text-sm font-black font-mono text-blue-400">{Math.round(parseFloat(f.predictedRequirementLitres || "0"))} L</p>
-                      <p className="text-[10px] text-slate-500 font-mono">Next: {new Date(f.nextRefillDate).toLocaleDateString()}</p>
+                      <p className="text-sm font-semibold tabular-nums text-blue-400">{Math.round(parseFloat(f.predictedRequirementLitres || "0"))} L</p>
+                      <p className="text-[10px] text-slate-500 tabular-nums">Next: {new Date(f.nextRefillDate).toLocaleDateString()}</p>
                     </div>
                   ))}
                 </div>
@@ -544,7 +615,12 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
               <div className="flex justify-between items-center">
                 <h3 className="text-sm font-semibold text-white">Fuel Purchase Transaction Ledger</h3>
                 <button
-                  onClick={() => setShowAddTxn(true)}
+                  onClick={() => {
+                    setTxnManual({ driver: false, trip: false, odometer: false, rate: false });
+                    setTxnAuto(null);
+                    setTxnForm((f) => ({ ...f, vehicleId: "", driverId: "", tripId: "", litres: "", amount: "", odometer: "", invoiceNumber: "", geoCoordinates: "", when: nowLocalInput() }));
+                    setShowAddTxn(true);
+                  }}
                   className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg text-xs transition"
                 >
                   <Plus className="w-4 h-4" />
@@ -555,7 +631,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
               {/* Transactions list */}
               <div className="bg-slate-900/30 border border-slate-900 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-950/40 text-slate-500 font-mono uppercase tracking-wider border-b border-slate-900">
+                  <thead className="bg-slate-950/40 text-slate-500 tabular-nums border-b border-slate-900">
                     <tr>
                       <th className="p-4">Txn Number & Date</th>
                       <th className="p-4">Vehicle & Driver</th>
@@ -566,7 +642,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                       <th className="p-4">Payment</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-900 font-mono">
+                  <tbody className="divide-y divide-slate-900 tabular-nums">
                     {transactions.map((t) => (
                       <tr key={t.txn.id} className="hover:bg-slate-900/20 text-slate-300">
                         <td className="p-4">
@@ -583,9 +659,9 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                           <div className="text-slate-200">{t.vendorName || "Retail Station"}</div>
                           <div className="text-[10px] text-slate-500 mt-0.5">Card: {t.cardNumber || "N/A"}</div>
                         </td>
-                        <td className="p-4 text-right font-black text-white">{t.txn.litres} L</td>
+                        <td className="p-4 text-right font-semibold text-white">{t.txn.litres} L</td>
                         <td className="p-4 text-right text-slate-400">PKR {t.txn.rate}</td>
-                        <td className="p-4 text-right font-black text-amber-500">PKR {t.txn.total.toLocaleString()}</td>
+                        <td className="p-4 text-right font-semibold text-amber-500">PKR {t.txn.total.toLocaleString()}</td>
                         <td className="p-4">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             t.txn.paymentType === "Cash" ? "bg-emerald-500/10 text-emerald-400" :
@@ -646,7 +722,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                     <div className="flex justify-between items-start">
                       <div>
                         <h4 className="font-bold text-white">{tk.tank.tankName}</h4>
-                        <span className="text-[10px] text-slate-500 font-mono block mt-0.5">YARD: {tk.branchName || "Main Yard"}</span>
+                        <span className="text-[10px] text-slate-500 tabular-nums block mt-0.5">YARD: {tk.branchName || "Main Yard"}</span>
                       </div>
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         tk.tank.leakStatus === "No Leak" ? "bg-emerald-500/10 text-emerald-400" : "bg-rose-500/10 text-rose-400 animate-pulse"
@@ -656,7 +732,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                     </div>
 
                     <div className="space-y-2">
-                      <div className="flex justify-between text-xs font-mono">
+                      <div className="flex justify-between text-xs tabular-nums">
                         <span className="text-slate-400">Current Stock</span>
                         <span className="text-white font-bold">{tk.tank.currentStock} / {tk.tank.capacity} L</span>
                       </div>
@@ -670,7 +746,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                           style={{ width: `${tk.tank.tankLevelPercent}%` }}
                         />
                       </div>
-                      <p className="text-right font-mono text-[10px] text-slate-500">{tk.tank.tankLevelPercent}% Capacity</p>
+                      <p className="text-right tabular-nums text-[10px] text-slate-500">{tk.tank.tankLevelPercent}% Capacity</p>
                     </div>
 
                     <div className="pt-2 border-t border-slate-900 flex justify-between text-[11px] text-slate-500">
@@ -688,10 +764,10 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
               {/* Issue slips ledger */}
               <div className="space-y-3">
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider">Internal Fuel Issue Slips</h3>
+                <h3 className="text-xs font-bold text-white">Internal Fuel Issue Slips</h3>
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl overflow-hidden">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-950/40 text-slate-500 font-mono uppercase border-b border-slate-900">
+                    <thead className="bg-slate-950/40 text-slate-500 tabular-nums uppercase border-b border-slate-900">
                       <tr>
                         <th className="p-4">Slip Code & Date</th>
                         <th className="p-4">Target Vehicle</th>
@@ -702,7 +778,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                         <th className="p-4">Dispatcher</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-900 font-mono">
+                    <tbody className="divide-y divide-slate-900 tabular-nums">
                       {issueSlips.map((s) => (
                         <tr key={s.slip.id} className="hover:bg-slate-900/20 text-slate-300">
                           <td className="p-4">
@@ -712,7 +788,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                           <td className="p-4 text-blue-400 font-bold">{s.vehicleNumber}</td>
                           <td className="p-4 text-slate-400">{s.driverName}</td>
                           <td className="p-4 text-slate-400">{s.tankName}</td>
-                          <td className="p-4 font-black text-white">{s.slip.litres} L</td>
+                          <td className="p-4 font-semibold text-white">{s.slip.litres} L</td>
                           <td className="p-4">
                             <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-slate-300">
                               {s.slip.purpose}
@@ -747,12 +823,12 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
               <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 space-y-4">
                 <div className="flex justify-between items-center">
                   <h3 className="text-sm font-semibold text-white">Mileage & Fuel Consumption Performance</h3>
-                  <span className="text-[10px] text-slate-500 font-mono">Benchmarked target baseline: 4.5 KM/L</span>
+                  <span className="text-[10px] text-slate-500 tabular-nums">Benchmarked target baseline: 4.5 KM/L</span>
                 </div>
 
                 <div className="overflow-hidden border border-slate-900 rounded-lg">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-950/40 text-slate-500 font-mono uppercase tracking-wider border-b border-slate-900">
+                    <thead className="bg-slate-950/40 text-slate-500 tabular-nums border-b border-slate-900">
                       <tr>
                         <th className="p-4">Vehicle Asset</th>
                         <th className="p-4 text-right">Total Litres Refuelled</th>
@@ -762,7 +838,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                         <th className="p-4">Status Recommendation</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-900 font-mono">
+                    <tbody className="divide-y divide-slate-900 tabular-nums">
                       {mileageList.map((m, idx) => (
                         <tr key={idx} className="hover:bg-slate-900/20 text-slate-300">
                           <td className="p-4">
@@ -772,7 +848,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                             </div>
                           </td>
                           <td className="p-4 text-right">{Math.round(m.totalLitres)} L</td>
-                          <td className="p-4 text-right text-white font-black">{m.averageKmPerL != null ? `${m.averageKmPerL} KM/L` : "—"}</td>
+                          <td className="p-4 text-right text-white font-semibold">{m.averageKmPerL != null ? `${m.averageKmPerL} KM/L` : "—"}</td>
                           <td className="p-4 text-right text-amber-500 font-bold">{m.fuelCostPerKm != null ? `PKR ${m.fuelCostPerKm} / KM` : "—"}</td>
                           <td className="p-4 text-right">
                             {m.variancePercent != null ? (
@@ -808,7 +884,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
               {/* AI Predictions */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 space-y-4">
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">Estimated Refill Forecasting (AI Engine)</h3>
+                  <h3 className="text-xs font-bold text-white">Estimated Refill Forecasting (AI Engine)</h3>
                   <div className="space-y-3">
                     {forecasts.map((f, idx) => (
                       <div key={idx} className="p-3 bg-slate-950/40 border border-slate-900 rounded-lg flex items-center justify-between text-xs">
@@ -817,7 +893,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                           <p className="text-[10px] text-slate-500">Predicted refill date: {new Date(f.nextRefillDate).toLocaleDateString()}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-sm font-black font-mono text-blue-400">{Math.round(parseFloat(f.predictedRequirementLitres))} Litres</p>
+                          <p className="text-sm font-semibold tabular-nums text-blue-400">{Math.round(parseFloat(f.predictedRequirementLitres))} Litres</p>
                           <span className="text-[10px] text-slate-500">Accuracy Score: {Math.round(parseFloat(f.accuracyScore) * 100)}%</span>
                         </div>
                       </div>
@@ -827,7 +903,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
 
                 <div className="bg-slate-900/30 border border-slate-900 rounded-xl p-5 flex flex-col justify-between">
                   <div className="space-y-2">
-                    <h3 className="text-xs font-bold text-white uppercase tracking-wider">Benchmarking & Standard Factors</h3>
+                    <h3 className="text-xs font-bold text-white">Benchmarking & Standard Factors</h3>
                     <p className="text-xs text-slate-400 leading-relaxed">
                       Logistics operations require continuous benchmarking to secure target gross margins. The platform combines:
                     </p>
@@ -838,7 +914,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                       <li>Internal yard refill calibration logs</li>
                     </ul>
                   </div>
-                  <div className="pt-4 border-t border-slate-900 flex justify-between items-center text-[11px] text-slate-500 font-mono">
+                  <div className="pt-4 border-t border-slate-900 flex justify-between items-center text-[11px] text-slate-500 tabular-nums">
                     <span>Active Telemetry Engine:</span>
                     <span className="text-emerald-400 font-bold">ONLINE</span>
                   </div>
@@ -879,7 +955,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                       </div>
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-white text-xs uppercase tracking-wide font-mono">
+                          <span className="font-bold text-white text-xs uppercase tracking-wide tabular-nums">
                             {alt.alert.alertType}
                           </span>
                           <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase ${
@@ -890,7 +966,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                           </span>
                         </div>
                         <p className="text-xs text-slate-300 leading-relaxed">{alt.alert.description}</p>
-                        <p className="text-[10px] text-slate-500 font-mono">
+                        <p className="text-[10px] text-slate-500 tabular-nums">
                           VEHICLE: <span className="text-blue-400 font-bold">{alt.vehicleNumber || "N/A"}</span> • 
                           DRIVER: <span>{alt.driverName || "N/A"}</span> • 
                           TIME: <span>{new Date(alt.alert.createdAt).toLocaleString()}</span>
@@ -907,7 +983,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                           Acknowledge & Clear Flag
                         </button>
                       ) : (
-                        <span className="flex items-center gap-1 text-xs text-emerald-400 font-bold font-mono">
+                        <span className="flex items-center gap-1 text-xs text-emerald-400 font-bold tabular-nums">
                           <Check className="w-4 h-4" />
                           <span>RESOLVED</span>
                         </span>
@@ -942,11 +1018,11 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                       <div key={v.id} className="p-4 bg-slate-950/40 border border-slate-900 rounded-lg flex justify-between items-center text-xs">
                         <div>
                           <p className="font-bold text-slate-200">{v.vendorName}</p>
-                          <p className="text-[10px] text-slate-500 mt-1 font-mono">Payment Terms: {v.paymentTerms} • Status: {v.status}</p>
+                          <p className="text-[10px] text-slate-500 mt-1 tabular-nums">Payment Terms: {v.paymentTerms} • Status: {v.status}</p>
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-slate-500">Outstanding Payable</span>
-                          <p className="text-sm font-black font-mono text-amber-500">PKR {Number(v.outstandingBalance || 0).toLocaleString()}</p>
+                          <p className="text-sm font-semibold tabular-nums text-amber-500">PKR {Number(v.outstandingBalance || 0).toLocaleString()}</p>
                         </div>
                       </div>
                     ))}
@@ -963,13 +1039,13 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                     {cards.map((c) => (
                       <div key={c.card.id} className="p-4 bg-slate-950/40 border border-slate-900 rounded-lg flex justify-between items-center text-xs">
                         <div>
-                          <p className="font-bold font-mono text-slate-200">#{c.card.cardNumber}</p>
+                          <p className="font-bold tabular-nums text-slate-200">#{c.card.cardNumber}</p>
                           <p className="text-[10px] text-slate-500 mt-1">Vehicle: {c.vehicleNumber || "Common Pool"}</p>
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-slate-500">Limits</span>
-                          <p className="text-xs font-mono text-slate-300">Daily: PKR {c.card.dailyLimit.toLocaleString()}</p>
-                          <p className="text-xs font-mono text-slate-300">Monthly: PKR {c.card.monthlyLimit.toLocaleString()}</p>
+                          <p className="text-xs tabular-nums text-slate-300">Daily: PKR {c.card.dailyLimit.toLocaleString()}</p>
+                          <p className="text-xs tabular-nums text-slate-300">Monthly: PKR {c.card.monthlyLimit.toLocaleString()}</p>
                         </div>
                       </div>
                     ))}
@@ -992,13 +1068,13 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl p-6 space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-xl p-6 space-y-4"
           >
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Record Refuelling Transaction</h3>
               <button 
                 onClick={() => setShowAddTxn(false)}
-                className="text-slate-500 hover:text-slate-300 font-mono text-xs"
+                className="text-slate-500 hover:text-slate-300 tabular-nums text-xs"
               >
                 CLOSE [X]
               </button>
@@ -1009,12 +1085,16 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                 <label className="block text-slate-400">Select Vehicle Asset</label>
                 <select
                   value={txnForm.vehicleId}
-                  onChange={(e) => setTxnForm({ ...txnForm, vehicleId: e.target.value })}
+                  onChange={(e) => {
+                    // another truck: forget the last truck's driver / trip / odometer, they are filled again for this one
+                    setTxnManual({ driver: false, trip: false, odometer: false, rate: false });
+                    setTxnForm({ ...txnForm, vehicleId: e.target.value, driverId: "", tripId: "", odometer: "", geoCoordinates: "" });
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
                 >
                   <option value="">-- Choose Asset --</option>
-                  {opsVehicles.map((v) => (
+                  {[...opsVehicles].sort((a, b) => String(a.vehicleNumber).localeCompare(String(b.vehicleNumber))).map((v) => (
                     <option key={v.id} value={v.id}>{v.vehicleNumber}</option>
                   ))}
                 </select>
@@ -1024,7 +1104,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                 <label className="block text-slate-400">Select Active Driver</label>
                 <select
                   value={txnForm.driverId}
-                  onChange={(e) => setTxnForm({ ...txnForm, driverId: e.target.value })}
+                  onChange={(e) => { setTxnManual((m) => ({ ...m, driver: true })); setTxnForm({ ...txnForm, driverId: e.target.value }); }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
                 >
@@ -1042,181 +1122,121 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                 <label className="block text-slate-400">Associate Active Trip</label>
                 <select
                   value={txnForm.tripId}
-                  onChange={(e) => setTxnForm({ ...txnForm, tripId: e.target.value })}
+                  onChange={(e) => { setTxnManual((m) => ({ ...m, trip: true })); setTxnForm({ ...txnForm, tripId: e.target.value }); }}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                 >
                   <option value="">-- Choose Trip (Optional) --</option>
-                  {opsTrips.map((t) => (
-                    <option key={t.id} value={t.id}>{t.tripNumber}</option>
-                  ))}
+                  {[...opsTrips]
+                    .sort((a, b) => Number(String(b.vehicleId) === txnForm.vehicleId) - Number(String(a.vehicleId) === txnForm.vehicleId))
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>{t.tripNumber}{String(t.vehicleId) === txnForm.vehicleId ? " · this truck" : ""}</option>
+                    ))}
                 </select>
               </div>
 
+              {txnForm.vehicleId && (
+                <div className="md:col-span-2 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1D4ED8]">Filled from the trips and the GPS · ٹرپ اور جی پی ایس سے خود بھرا</span>
+                    {txnAutoBusy && <span className="text-[#6B7280]">checking…</span>}
+                  </div>
+                  {txnAuto && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[#374151]">
+                        <div>Trip: <b className="text-[#111827]">{txnAuto.trip ? `${txnAuto.trip.tripNumber}${txnAuto.trip.origin ? ` · ${txnAuto.trip.origin} → ${txnAuto.trip.destination || "?"}` : ""} (${txnAuto.trip.running ? txnAuto.trip.status : "no running trip — latest " + txnAuto.trip.status})` : "no trip found for this truck"}</b></div>
+                        <div>Driver: <b className="text-[#111827]">{txnAuto.driver ? `${txnAuto.driver.name} (${txnAuto.driver.from})` : "not found — choose one"}</b></div>
+                        <div>Last fill: <b className="text-[#111827]">{txnAuto.lastFill ? `${dmyT(txnAuto.lastFill.date)} · ${txnAuto.lastFill.odometer ? txnAuto.lastFill.odometer.toLocaleString() + " km" : "odometer not entered"} · ${txnAuto.lastFill.litres} L` : "none entered yet"}</b></div>
+                        <div>GPS since then: <b className="text-[#111827]">{txnAuto.gps?.km != null ? `${txnAuto.gps.km} km (${txnAuto.gps.fixes} GPS points)` : "no GPS points to measure"}</b></div>
+                        <div>Odometer now: <b className="text-[#111827]">{txnAuto.suggestedOdometer ? `${txnAuto.suggestedOdometer.toLocaleString()} km (${txnAuto.basis.odometer.toLocaleString()} + ${txnAuto.sinceLastFillKm} km by GPS)` : txnAuto.basis ? `GPS has nothing since the last fill (${txnAuto.basis.odometer.toLocaleString()} km then) — read it off the dashboard` : "unknown — type it from the dashboard"}</b></div>
+                        <div>Trip meter · km since last fill: <b className="text-[#111827]">{txnAuto.sinceLastFillKm != null ? `${txnAuto.sinceLastFillKm} km` : "—"}</b>{kmplNow ? <span className="text-[#15803D]"> · ≈ {kmplNow} km per litre</span> : null}</div>
+                        {txnAuto.tripFuel && txnAuto.tripFuel.fills > 0 && (
+                          <div>Fuel on this trip so far: <b className="text-[#111827]">{txnAuto.tripFuel.fills} fill{txnAuto.tripFuel.fills === 1 ? "" : "s"} · {txnAuto.tripFuel.litres} L · PKR {txnAuto.tripFuel.cost.toLocaleString()}</b></div>
+                        )}
+                        {txnAuto.avgKmpl && <div>This truck usually gives: <b className="text-[#111827]">{txnAuto.avgKmpl} km per litre</b></div>}
+                        <div className="sm:col-span-2">Truck is at: <b className="text-[#111827]">{txnAuto.gps?.lastFix ? `${txnAuto.gps.lastFix.address || `${txnAuto.gps.lastFix.lat}, ${txnAuto.gps.lastFix.lng}`} (GPS ${dmyT(txnAuto.gps.lastFix.at)})` : "no GPS fix for this truck"}</b></div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button type="button" onClick={() => { const fresh = { driver: false, trip: false, odometer: false, rate: false }; setTxnManual(fresh); fetchAuto(txnForm.vehicleId, fresh); }} className="text-[11px] font-semibold text-[#1D4ED8] hover:underline">Use these again · دوبارہ خود بھریں</button>
+                        <span className="text-[11px] text-[#6B7280]">Anything you type yourself is kept. · جو آپ خود لکھیں وہ نہیں بدلتا</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-1">
-                <div className="flex justify-between items-center">
-                  <label className="block text-slate-400">Associate Fuel Card</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateCardModal(true)}
-                    className="text-[10px] text-green-500 hover:underline flex items-center gap-0.5"
-                  >
-                    + Create Card
-                  </button>
-                </div>
-                {cards.length === 0 ? (
-                  <div className="text-[11px] text-yellow-500 bg-slate-900 border border-yellow-900/40 border-dashed p-2 rounded-lg flex justify-between items-center">
-                    <span>No cards found.</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateCardModal(true)}
-                      className="text-green-500 hover:underline font-semibold"
-                    >
-                      Create Card
-                    </button>
-                  </div>
-                ) : (
-                  <select
-                    value={txnForm.fuelCardId}
-                    onChange={(e) => setTxnForm({ ...txnForm, fuelCardId: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  >
-                    <option value="">-- Choose Card (Optional) --</option>
-                    {cards.map((c) => (
-                      <option key={c?.card?.id || c?.id} value={c?.card?.id || c?.id}>#{c?.card?.cardNumber || c?.cardNumber}</option>
-                    ))}
-                  </select>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 col-span-2">
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center">
-                    <label className="block text-slate-400">Vendor Contract</label>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateVendorModal(true)}
-                      className="text-[10px] text-green-500 hover:underline flex items-center gap-0.5"
-                    >
-                      + Create Vendor
-                    </button>
-                  </div>
-                  {vendors.length === 0 ? (
-                    <div className="text-[11px] text-yellow-500 bg-slate-900 border border-yellow-900/40 border-dashed p-2 rounded-lg flex justify-between items-center">
-                      <span>No vendors.</span>
-                      <button
-                        type="button"
-                        onClick={() => setShowCreateVendorModal(true)}
-                        className="text-green-500 hover:underline font-semibold"
-                      >
-                        Create Vendor
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      value={txnForm.vendorId}
-                      onChange={(e) => setTxnForm({ ...txnForm, vendorId: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                    >
-                      <option value="">-- Choose Vendor (Optional) --</option>
-                      {vendors.map((v) => (
-                        <option key={v.id} value={v.id}>{v.vendorName}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center">
-                    <label className="block text-slate-400">Fuel Station Depot</label>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateStationModal(true)}
-                      className="text-[10px] text-green-500 hover:underline flex items-center gap-0.5"
-                    >
-                      + Create Station
-                    </button>
-                  </div>
-                  {stations.length === 0 ? (
-                    <div className="text-[11px] text-yellow-500 bg-slate-900 border border-yellow-900/40 border-dashed p-2 rounded-lg flex justify-between items-center">
-                      <span>No stations.</span>
-                      <button
-                        type="button"
-                        onClick={() => setShowCreateStationModal(true)}
-                        className="text-green-500 hover:underline font-semibold"
-                      >
-                        Create Station
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      value={txnForm.fuelStationId}
-                      onChange={(e) => setTxnForm({ ...txnForm, fuelStationId: e.target.value })}
-                      className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                    >
-                      <option value="">-- Choose Station (Optional) --</option>
-                      {stations.map((s) => (
-                        <option key={s.id} value={s.id}>{s.stationName}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                <label className="block text-slate-400">Date &amp; time of the fill · تاریخ اور وقت</label>
+                <input
+                  type="datetime-local"
+                  value={txnForm.when}
+                  max={nowLocalInput()}
+                  onChange={(e) => setTxnForm({ ...txnForm, when: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
+                />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Litres Refuelled</label>
+                <label className="block text-slate-400">Litres Refuelled · لٹر</label>
                 <input
                   type="number"
                   step="0.01"
                   value={txnForm.litres}
-                  onChange={(e) => setTxnForm({ ...txnForm, litres: e.target.value })}
+                  onChange={(e) => setLRA("litres", e.target.value)}
                   placeholder="e.g. 150"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Rate / Litre (PKR)</label>
+                <label className="block text-slate-400">Diesel rate / Litre (PKR) · ڈیزل ریٹ{txnAuto?.dieselRate && String(txnAuto.dieselRate) === txnForm.rate ? <span className="text-[#1D4ED8]"> · diesel price of that day (Fuel → Diesel Price)</span> : null}</label>
                 <input
                   type="number"
+                  step="0.01"
                   value={txnForm.rate}
-                  onChange={(e) => setTxnForm({ ...txnForm, rate: e.target.value })}
-                  placeholder="e.g. 272"
+                  onChange={(e) => setLRA("rate", e.target.value)}
+                  placeholder="e.g. 346"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Odometer Reading (KM)</label>
+                <label className="block text-slate-400">Amount paid (PKR) · کل رقم <span className="text-slate-500">— type litres, or this: the other follows</span></label>
+                <input
+                  type="number"
+                  value={txnForm.amount}
+                  onChange={(e) => setLRA("amount", e.target.value)}
+                  placeholder="e.g. 40800"
+                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 font-semibold focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-slate-400">Odometer Reading (KM){!txnManual.odometer && txnAuto?.suggestedOdometer && String(txnAuto.suggestedOdometer) === txnForm.odometer ? <span className="text-blue-400"> · from GPS — change it if the dashboard differs</span> : null}</label>
                 <input
                   type="number"
                   value={txnForm.odometer}
-                  onChange={(e) => setTxnForm({ ...txnForm, odometer: e.target.value })}
-                  placeholder="e.g. 14205"
+                  onChange={(e) => { setTxnManual((m) => ({ ...m, odometer: true })); setTxnForm({ ...txnForm, odometer: e.target.value }); }}
+                  placeholder="filled from the GPS — or read it off the dashboard"
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
-                  required
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="block text-slate-400">Payment Type</label>
+                <label className="block text-slate-400">Paid by · ادائیگی</label>
                 <select
                   value={txnForm.paymentType}
                   onChange={(e) => setTxnForm({ ...txnForm, paymentType: e.target.value })}
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none"
                   required
                 >
-                  <option value="Card">Fuel Card</option>
-                  <option value="Cash">Cash on Hand</option>
-                  <option value="Bank">Bank Account</option>
-                  <option value="Credit">Credit Accounts Payable</option>
-                  <option value="Inventory">Fuel Tank Inventory</option>
+                  <option value="Cash">Cash · نقد</option>
+                  <option value="Bank">Bank / Online · بینک</option>
+                  <option value="Credit">On credit — pay later · ادھار</option>
                 </select>
               </div>
 
               <div className="space-y-1 col-span-2">
-                <label className="block text-slate-400">Vendor Bill / Invoice Number</label>
+                <label className="block text-slate-400">Pump slip / bill number (optional) · پرچی نمبر</label>
                 <input
                   type="text"
                   value={txnForm.invoiceNumber}
@@ -1238,7 +1258,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   type="submit"
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg"
                 >
-                  Approve & Post Ledger
+                  Save &amp; post to the books · محفوظ کریں
                 </button>
               </div>
             </form>
@@ -1252,13 +1272,13 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Issue Internal Fuel Slip</h3>
               <button 
                 onClick={() => setShowAddSlip(false)}
-                className="text-slate-500 hover:text-slate-300 font-mono text-xs"
+                className="text-slate-500 hover:text-slate-300 tabular-nums text-xs"
               >
                 CLOSE [X]
               </button>
@@ -1289,7 +1309,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   required
                 >
                   <option value="">-- Choose Asset --</option>
-                  {opsVehicles.map((v) => (
+                  {[...opsVehicles].sort((a, b) => String(a.vehicleNumber).localeCompare(String(b.vehicleNumber))).map((v) => (
                     <option key={v.id} value={v.id}>{v.vehicleNumber}</option>
                   ))}
                 </select>
@@ -1366,13 +1386,13 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm">Setup Storage Tank Depot</h3>
               <button 
                 onClick={() => setShowAddTank(false)}
-                className="text-slate-500 hover:text-slate-300 font-mono text-xs"
+                className="text-slate-500 hover:text-slate-300 tabular-nums text-xs"
               >
                 CLOSE [X]
               </button>
@@ -1441,14 +1461,14 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm text-emerald-500">Register New Fuel Card</h3>
               <button 
                 type="button"
                 onClick={() => setShowCreateCardModal(false)}
-                className="text-slate-500 hover:text-slate-300 font-mono text-xs"
+                className="text-slate-500 hover:text-slate-300 tabular-nums text-xs"
               >
                 CLOSE [X]
               </button>
@@ -1462,7 +1482,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   value={newCardForm.cardNumber}
                   onChange={(e) => setNewCardForm({ ...newCardForm, cardNumber: e.target.value })}
                   placeholder="e.g. CARD-5544-22"
-                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none font-mono text-slate-200"
+                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none tabular-nums text-slate-200"
                   required
                 />
               </div>
@@ -1487,7 +1507,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none text-slate-200"
                 >
                   <option value="">-- Choose Vehicle --</option>
-                  {opsVehicles.map((v) => (
+                  {[...opsVehicles].sort((a, b) => String(a.vehicleNumber).localeCompare(String(b.vehicleNumber))).map((v) => (
                     <option key={v.id} value={v.id}>{v.vehicleNumber}</option>
                   ))}
                 </select>
@@ -1550,14 +1570,14 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm text-emerald-500">Create Fuel Vendor Contract</h3>
               <button 
                 type="button"
                 onClick={() => setShowCreateVendorModal(false)}
-                className="text-slate-500 hover:text-slate-300 font-mono text-xs"
+                className="text-slate-500 hover:text-slate-300 tabular-nums text-xs"
               >
                 CLOSE [X]
               </button>
@@ -1647,14 +1667,14 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4"
+            className="bg-slate-900 border border-slate-800 rounded-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex justify-between items-center border-b border-slate-800 pb-3">
               <h3 className="font-bold text-white text-sm text-emerald-500">Add Fuel Station / Depot</h3>
               <button 
                 type="button"
                 onClick={() => setShowCreateStationModal(false)}
-                className="text-slate-500 hover:text-slate-300 font-mono text-xs"
+                className="text-slate-500 hover:text-slate-300 tabular-nums text-xs"
               >
                 CLOSE [X]
               </button>
@@ -1715,7 +1735,7 @@ export default function FuelIntelligence({ showFeedback }: FuelIntelligenceProps
                   value={newStationForm.gpsLocation}
                   onChange={(e) => setNewStationForm({ ...newStationForm, gpsLocation: e.target.value })}
                   placeholder="31.5204, 74.3587"
-                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none font-mono text-slate-200"
+                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg p-2 focus:outline-none tabular-nums text-slate-200"
                 />
               </div>
 

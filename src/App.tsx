@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   enterpriseFetch,
   registerTokenGetter,
   setSessionToken,
   getStoredToken,
+  postAuth,
 } from "../client/api.ts";
 import { DbUser, AuditLog, HealthStatus } from "./types.ts";
 import WorkbookShell from "./components/workbook/WorkbookShell.tsx";
@@ -186,13 +187,10 @@ export default function App() {
     setAuthLoading(true);
     setLoading(true);
     try {
-      const res = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+      const { ok, data } = await postAuth(path, body, (n) => {
+        if (n === 1) showFeedback("success", "The server is waking up — signing you in as soon as it is ready · سرور جاگ رہا ہے، تھوڑا انتظار کریں");
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Authentication failed");
+      if (!ok) throw new Error(data.error || "Authentication failed");
       setSessionToken(data.token);
       registerTokenGetter(async () => data.token); // ensure immediate calls carry it
       setDbUser(data.user);
@@ -217,7 +215,10 @@ export default function App() {
     if (isSuperAdmin) fetchAuditLogs();
   }, [isSuperAdmin, auditOffset, auditSearch, auditActionFilter]);
 
-  const showFeedback = (type: "success" | "error", message: string) => {
+  // ONE function for the life of the app. It used to be a new function on every redraw, and ~40 screens load their
+  // data in an effect that depends on it: any failed request showed its message, redrew the app, got a new
+  // showFeedback, and so started the same request again — for ever ("Loading…" then nothing, hundreds of calls).
+  const showFeedback = useCallback((type: "success" | "error", message: string) => {
     if (message && (message.includes("AbortError") || message.toLowerCase().includes("aborted") || message.includes("Abort"))) {
       console.warn("Ignoring aborted request error:", message);
       return;
@@ -226,7 +227,7 @@ export default function App() {
     setTimeout(() => {
       setFeedback((prev) => (prev?.message === message ? null : prev));
     }, 5000);
-  };
+  }, []);
 
   const fetchHealth = async () => {
     setHealthLoading(true);
